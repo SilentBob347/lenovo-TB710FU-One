@@ -1,6 +1,6 @@
-// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.1)
+// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.2)
 // Target: Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU, PRC & ROW)
-// v1.1: Automatic vbmeta_system_a rollback index & pvmfw_a matching (zero extra rollback bump)
+// v1.2: Automatic vbmeta_system_a, boot_a, recovery_a rollback index & pvmfw_a matching (zero extra rollback bump)
 // Built with native Windows .NET Framework 4.x WinForms (zero external runtime dependencies)
 // License: MIT (Open-source, readable single-file source included in release)
 
@@ -26,8 +26,9 @@ namespace TB710FUOneUI9Tool
         [STAThread]
         private static int Main(string[] args)
         {
-            // Headless self-test mode for automated avbtool cross-verification:
+            // Headless self-test modes for automated avbtool cross-verification:
             //   TB710FU_OneUI9_Tool.exe --test-resign <in_vbmeta_sys> <out_vbmeta_sys> <target_ri> [dev_pvmfw] [dev_vbmeta_sys]
+            //   TB710FU_OneUI9_Tool.exe --test-resign-footer <in_img> <out_img> <target_ri> <part_name>
             if (args != null && args.Length >= 4 && args[0] == "--test-resign")
             {
                 try
@@ -48,6 +49,21 @@ namespace TB710FUOneUI9Tool
                     return 2;
                 }
             }
+            if (args != null && args.Length >= 5 && args[0] == "--test-resign-footer")
+            {
+                try
+                {
+                    ulong targetRi = ulong.Parse(args[3]);
+                    string detail;
+                    AvbResigner.ResignFooterPartitionFileRsa4096(args[1], args[2], targetRi, args[4], false, out detail);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    File.WriteAllText(args[2] + ".err.txt", ex.ToString(), Encoding.UTF8);
+                    return 2;
+                }
+            }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -57,15 +73,19 @@ namespace TB710FUOneUI9Tool
     }
 
     /// <summary>
-    /// Pure .NET 4.x AVB 2.0 vbmeta_system_a.img resigner using the public AOSP testkey_rsa2048.pem
-    /// (from Android Open Source Project external/avb/test/data/testkey_rsa2048.pem).
-    /// Allows devices with a higher vbmeta_system rollback index (e.g. Pixel OS / newer ZUI updates)
-    /// or updated pvmfw_a to boot cleanly without increasing rollback index beyond the device's own value.
+    /// Pure .NET 4.x AVB 2.0 resigner using the public AOSP test keys:
+    /// - testkey_rsa2048.pem (for vbmeta_system_a)
+    /// - testkey_rsa4096.pem (for chained boot_a / recovery_a AVBf footer VBMeta)
+    /// Allows devices with higher rollback indices (e.g. Pixel OS / newer ZUI updates)
+    /// or updated pvmfw_a to boot cleanly without increasing any rollback index beyond the device's own values.
     /// </summary>
     internal static class AvbResigner
     {
         private const string AospTestKeyRsa2048Xml =
             "<RSAKeyValue><Modulus>xlVR3TIkouAOvH79vaJTgFhpfvVKQIeVkFRZPVXK/zY0Gvrh4JAqGjJoW/PfrQv5sdD36qtHH3a+G5hLZ6Ni+t/mtfjucxZfuLGC3kmJ1T3XqEKZgXXI2IR7vVSoImREvDQGEDyJwtHzLANlkbGg0cghVhWZSCAndO8BenalC2v94/rtDfkPekH6dgU3Sf40T0sBSeSY94mOzTaqOR2pfV1rWlLRdWmo33zeHBv52Rlbt0dMuXAureXWiHztkm5GCBC1dgM+CaxNtizNEgC91KcD0xuRCCM2WxH+r1lpszyIJDctYbrFmVEYl/kjQpafhy7Nsk1fqSTyRdriZSYmTQ==</Modulus><Exponent>AQAB</Exponent><P>6zufthmo1pqC6i98h1FGzHFmvXIkDIOyvrDfIYiYNliO7hzhZj3l6w7aQ/cUDinRzsWFAXmg5vWsG4cQ+nfpykvhoZ4rztxqpN+rrdZkC6OhNmmv0ukFFuQvvD/EbuOlD9yWkDywfMcZCz+d6XGg60LsTXXwWJGC8P+N2GUzIv0=</P><Q>19e/Kg3WmmV9PbFHxA6NJn5DflL/5IC0y4GcfHeXSofZtsGNy8zUw0NaOdEPJpiGJG6L4oDu2p+JvT35ekHeDkPo6/uWz8t3HRL9VyZVa2JrYcrzLyIsa2iSgFkpDkBoVfaJBTz60LiHr0aclhAqo3CAJTOHz6AdfljjqgOJOZE=</Q><DP>YpOx8lX+czB8/Da6MNrWmIZNT8atZLEsDs2ANEVRxDSIcTCZJId7+m1W+nRoaycLTWNowZ1+2ErLvR10+AGYb7Ys79Wg9idYaY9yGn9lnZsMzAiuLeyIvXcSqgjvAKlVWrhOQFOughvNWvFl85YyoWSCMlPiTLtt7CCsCKsgKuE=</DP><DQ>YHSKehmbCH5IHJSntIaoL0aHlOE0d4HIyZTPQJQU6PqSoWgXnLaZcfUcUfAJ7D6G26sHGh5yHwLig845OZhLymYwpZxVxeBwB28gBZ0c2RMvV5FhYXPNE+a0aWTuwu6ncZrtmoiosTN1dy9/9FOfKlCxA27mxzMPWxIQEz7nSPE=</DQ><InverseQ>cQSIyb+Gv1PjWFtCL8thqdaeUXDW576iwq4XxtdC7Gecc24VP9z738C9aGCobps4Qe76n8g+tibi0ExiXCzKHidcLIaAMktssh/MrAoBYK0f0vCfINWE6jAYf2yF1H6xbcTD3vF5/TYoAfhWU0A0SYFXixA2pZa+xitwWbas50s=</InverseQ><D>vpCYGgrl/MGAJ0l1kNH5nWZV5zDUaXBdGtKQ9EgMxm9UXWAVzGl4qrcoYsHOdzz8bAg3TXnI2siDHYyVVz08C4U67joDEv26d4HIFsFd+FB1eCyVxjhgBPo20tIWwwTIrnTmJo+kZlbIac/Rtc2QkkDTFx2lrBGJF+fV6c86Ad/OJ0bpdkIBLcM1DUfV5ac4LSQS5N0gApL7DZkPw1vCFh1y4PLy59S81Sdntwdeh+DKBNkwh8anzIK9NyA0USaIJHp0LkLBYXr2E6P5ich0lmr1YMzBxvSOZvnnqReFsoY9WOFsigLjCPvXRwF/4ey7fFxQkAoeQ25FRsxq9+LFgQ==</D></RSAKeyValue>";
+
+        private const string AospTestKeyRsa4096Xml =
+            "<RSAKeyValue><Modulus>2ASv49OEbH4NiT3CjNMSVeliyfEPXswWcqtEfCxlSpS1FisAuwbvEwdTTPlkuSh6G4SYiNhnpCP5p0vcSg/3OhiuVKgV/rCtrDXaO60nvK/o0y83NNZRK2xaJ9eWBq9ruIDK+jC0sYWzTaqqwxY0Grjnx/r5CXerl5PrRK7PILzwgBHbIwxHcblt1ntgR4cWVpO3wiqasEwBDDDYk4fw7W6LvjBb9qav3YB8RV6PkZNeRP64ggfuecq/MXNiWOPNxLzCER2hSr/+J32h9jWjXsrcVy8+8Mldhmr4r2an7c247aFfupuFGtUJrpROO8/LXMl5gPfMpkqoatjTMRH59gJjKhot0RpmGxZBvb33TcBK5SdJX39Y4yct5clmDlI4Fjj7FutTP+b96aJeJVnYeUX/A0wmogBajsJRoRX5e/RcgZsYRzXYLQXprQ81dBWjjovMJ9p8XeT6BNMFC7o6sklFL0fHDUE/l4BNP8G1u3BfpzevSCISRS71D4eS4oQB+RIPFBUkzomZ7rnEF3BwFeq+xmwfYrP0LRaH+1YeRauuMuReke1TZl697a3mEjkNg8noa2wtpe7EWmaujJfXDWxJx/XEkjGLCe4z2qk3tkkY+A5gRcgzke8gVxC+eC2DJtbKYfkv4L8FMFJaEhwAp13MfC7FlYujO/BDLl7dANs=</Modulus><Exponent>AQAB</Exponent><P>7Zai+yjj8xit24aO9Tf3mZBXBjSaDodjC2KS1yCcAIXp6S7aH0wZipyZpQjys3zaBQyMRYFGbQqIfVAa6inWyDoofbAJHMu5BVcHFBPZvSS5YhDjc8XZ5dqSCxzIz9opIqAbm+b4aEV/3A3Jki5Dy8y/5j21GAK4Y4mqQOYzne7bDGi3Hyu041MGM4qfIcIkS5N1eHW4sDZJh6+K5tuxN5TX3nDZSpm9luNH8mLGgKAZ15b1LqXAtM5ycoBY9Hv082suPPomO+r0ybdRX6nDSH8+11y2KiP2kdVIUHCGkwlqgrux5YZyjCZPwOvEPhzSoOS+vBiFUVXA8idnxNLk1Q==</P><Q>6MIihDSXx+350fWqhQ/3Qc6gA/t2C15JwJ9+uFWA+gjdc/hn5HcmnmBJN4R04nLG/aU9SQur87a4mnC/Mp9JIARjHlZ/WNT4U0sJyPEVRg5UZ9VajAucWwi0JyJYCO1EMMy68Jp8qlTriK/L7nbD86JJ5ASxjojiN/0psK/Pk60FRr+shKPi3jRQ1BDjDtAxOfo4ctf/nFbUM4bY0FNPQMP7WesoSKU0NBCRR6d0d2tqYflMjIQHx+N74P5jEdSCHTVGQm+dj47pUt3lLPLWc0bX1G/GekwXP4NUsR/70HsibwxkNnK2TSGzkt2rcOnutP125rJu6WpV7SNrq9rm7w==</Q><DP>HzETnJ21r4ih6pwz0IXUf9ivVCU7xISJwEjktlGVqYvrNa3s/Qbko4oDseMG2gGeLeOD1uwt7srfOHR31B5CEG9yOW4PBDTKyaSvTTd98pMLs5A8DEsBXGfhnIve4Urm86DJfyJHoojdTGqS+BoS1ILA/t1DFS/mPUspivOt+yIMqAhnYjQ+v0l7GvEsCyaN1U46seHiqV+3L5UgS0a0cXOdE5sFLAIbHeAg5fWJ0gEy41byQXmJXzNrWxT2mMJdWkfL/j1pH5ytHn5utHx5It9xxJxrXgTyrhquL8FWKZ+m2BsEM/n+t9+fwNgzH2RxUqY1VERz3EXB2wjJWtHFMQ==</DP><DQ>tuXmDZDuO/JqPmwWxFyZZKKi5r4wMhqzRaOPBfZaVR+mNLzblpFyTT1IC1IQLukWKLYxhDahte68/M7fzz2PTpNj97DsfLdNMtZiJ/4ZQ2V7OeRTNHzjLj2WorHAD7Oxw878jpg2ofn84vmQ/B9jNw0tlvmBNImniWtr2SUtrdNltARl4gyN9yGQ6jMi2L8MD4zp0oScnRM1yA+MS5dLTY8y8aNxkjQO42KpZm7VfAlyHO6zEi+llZLSAyiiXJ5qZ903Cnl+jBI2kiE/NqTTkt32Nz5l7i/gjM38PPru+xHnKu/Hx2k4iz+SRjPdxeps4tfRGNLZiJ1ATAlrUC3BDQ==</DQ><InverseQ>oNCmjpG/E9+qsz67YG36LtBNg7n3aS9boJg+HnThSkAeXwxUIS50hFUiatylIOJFrF2qUHbAXepC3cUviujEKywc6+LX9HO1AhdQM1pOsFzBMWfJkW9kZBmWEAdg3coRQd0z5p6vQlvCQqvupMYP8JFOLLzOCV84HKlaEn+NkCZfgfcGnloYNAU1sdNZWpeHbPPB7xCphNIpORsIg26+xLww8BOlG2bUHCKEkyCGQ4GKlRX0dgwIaN8FyUbDl4eN95RCfF+3Ag8654BW0J5Sq6cDC14JtEiFHPjX+aaDDN63yxSu+7f6G+MPuT8ESnKEp4sgMax3em8MpGAPFbsnbw==</InverseQ><D>FqC/D/1rJLY7ksG+bGP7yrYM3Bx9QK/eNhrMrLk1zw8uvOi6Rd0fE/4zcp+5NlAQImvMUqFgkegW0bh3leaAPjyxnjqRO0Gkn6JwfsnPnMtMdzq97LH6hLLv6raBh6e+f/A10ulhNCtOMfeLta3QvW/bD66xgZVgixs6jNJG7iX8h13Xd59kqHwFDm+UEUoMQ/trR1KRK6B6h51iQmn+CdEHoF+OcpLZXzmDSvzxyw0F1fJcv3o3N9jOGE7+4VLTjiU7qvFQoPTlmZtmaNULjPVxCUzwqeZd/qOb8zusoZNoKLQ7w99gnQPt5LSyUT+eDNUp/iF29YBijfaygLRiW3p1iD5TTm4UIJG8BvPUHfua3zF7Ij79R5dbSvrasIw/Nvx9/xJWmjJ8BwqXqBkqfeTm5QKAY84zD9irG7yknS/Dv639XN7jsPfgxXLYdEgPMt2cyNdYCbW9kDBlKwp8uZ+LDxhm3N8d/DXS4cG5DymcutDok+INpDaXWHSIrZgDC9qLbbYheACTOgK2j5PGFc5Dy05LKC92szwcmuZSKAyNh90L07Ur6V5Fz8inIbA0lmG3an6Zagv19A46dv2XfI6TeSOvtWkpqU5m8MfyU5ZWNTfPRUWSyHcaIdpPNSz4l4ROrkW44qCVJW5xFiKWNstjdgpZsaY4dPyHF3dVyJk=</D></RSAKeyValue>";
 
         public static ulong ReadU64BE(byte[] b, int off)
         {
@@ -290,6 +310,110 @@ namespace TB710FUOneUI9Tool
             Array.Copy(sig, 0, data, 256 + sigOff, 256);
             return data;
         }
+
+        public static byte[] ResignChainedVbmetaRsa4096(byte[] origVbBytes, ulong targetRI, string expectedPartName)
+        {
+            if (origVbBytes == null || origVbBytes.Length < 256 || Encoding.ASCII.GetString(origVbBytes, 0, 4) != "AVB0")
+                throw new Exception(expectedPartName + " VBMeta 헤더(AVB0)가 올바르지 않습니다.");
+
+            byte[] data = (byte[])origVbBytes.Clone();
+            int authSz = (int)ReadU64BE(data, 12);
+            int auxSz = (int)ReadU64BE(data, 20);
+            uint alg = ReadU32BE(data, 28);
+            int hashOff = (int)ReadU64BE(data, 32);
+            int hashSz = (int)ReadU64BE(data, 40);
+            int sigOff = (int)ReadU64BE(data, 48);
+            int sigSz = (int)ReadU64BE(data, 56);
+
+            if (alg != 2 || hashSz != 32 || sigSz != 512 || 256 + authSz + auxSz > data.Length)
+                throw new Exception(expectedPartName + " VBMeta 알고리즘/크기 규격이 예상(SHA256_RSA4096)과 다릅니다.");
+
+            int d1, d2, d3;
+            ulong dSz;
+            byte[] dSalt, dDig;
+            if (!TryFindHashDescriptorInVbmeta(data, 0, expectedPartName, out d1, out dSz, out d2, out dSalt, out d3, out dDig))
+                throw new Exception(expectedPartName + " VBMeta 내부에서 HashDescriptor(" + expectedPartName + ")를 찾지 못했습니다.");
+
+            // Update rollback_index (offset 112..119 big-endian) without touching kernel/ramdisk hash descriptor
+            WriteU64BE(data, 112, targetRI);
+
+            byte[] toSign = new byte[256 + auxSz];
+            Array.Copy(data, 0, toSign, 0, 256);
+            Array.Copy(data, 256 + authSz, toSign, 256, auxSz);
+
+            byte[] hash;
+            using (var sha = SHA256.Create())
+                hash = sha.ComputeHash(toSign);
+            Array.Copy(hash, 0, data, 256 + hashOff, 32);
+
+            byte[] sig;
+            using (var rsa = new RSACryptoServiceProvider(4096))
+            {
+                rsa.PersistKeyInCsp = false;
+                rsa.FromXmlString(AospTestKeyRsa4096Xml);
+                sig = rsa.SignData(toSign, CryptoConfig.MapNameToOID("SHA256"));
+                if (sig.Length != 512 || !rsa.VerifyData(toSign, CryptoConfig.MapNameToOID("SHA256"), sig))
+                    throw new Exception(expectedPartName + " RSA-4096 재서명 자체 검증에 실패했습니다.");
+            }
+            Array.Copy(sig, 0, data, 256 + sigOff, 512);
+            return data;
+        }
+
+        public static void ResignFooterPartitionFileRsa4096(string srcImgPath, string dstImgPath, ulong targetRI, string expectedPartName,
+            bool dryRunOnly, out string detailMsg)
+        {
+            if (!File.Exists(srcImgPath))
+                throw new Exception("원본 이미지 파일이 없습니다: " + srcImgPath);
+
+            long fileLen = new FileInfo(srcImgPath).Length;
+            if (fileLen < 4096)
+                throw new Exception("이미지 크기가 너무 작습니다: " + srcImgPath);
+
+            byte[] tail = new byte[64];
+            ulong origImgSz, vbOff, vbSz;
+            byte[] vbBytes;
+            using (var fs = new FileStream(srcImgPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                fs.Seek(fileLen - 64, SeekOrigin.Begin);
+                if (fs.Read(tail, 0, 64) != 64)
+                    throw new Exception(expectedPartName + " AVBf 푸터를 읽지 못했습니다.");
+                if (!TryParseAvbFooter(tail, out origImgSz, out vbOff, out vbSz))
+                    throw new Exception(expectedPartName + " 이미지에서 유효한 AVBf 푸터를 찾지 못했습니다.");
+                if (vbSz > 65536UL || vbOff + vbSz > (ulong)(fileLen - 64))
+                    throw new Exception(expectedPartName + " AVBf VBMeta 범위가 비정상입니다.");
+
+                vbBytes = new byte[(int)vbSz];
+                fs.Seek((long)vbOff, SeekOrigin.Begin);
+                int got = 0;
+                while (got < vbBytes.Length)
+                {
+                    int n = fs.Read(vbBytes, got, vbBytes.Length - got);
+                    if (n <= 0) throw new Exception(expectedPartName + " VBMeta 블록 읽기에 실패했습니다.");
+                    got += n;
+                }
+            }
+
+            byte[] resignedVb = ResignChainedVbmetaRsa4096(vbBytes, targetRI, expectedPartName);
+
+            if (!dryRunOnly)
+            {
+                File.Copy(srcImgPath, dstImgPath, true);
+                using (var fs = new FileStream(dstImgPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    fs.Seek((long)vbOff, SeekOrigin.Begin);
+                    fs.Write(resignedVb, 0, resignedVb.Length);
+                    fs.Flush();
+
+                    // Re-read rollback_index from written file to guarantee integrity
+                    byte[] verifyHdr = new byte[128];
+                    fs.Seek((long)vbOff, SeekOrigin.Begin);
+                    if (fs.Read(verifyHdr, 0, 128) != 128 || ReadRollbackIndex(verifyHdr, 0) != targetRI)
+                        throw new Exception(expectedPartName + " 재서명 파일 기록 확인에 실패했습니다.");
+                }
+            }
+
+            detailMsg = string.Format("{0}_a RI={1} (RSA-4096 맞춤)", expectedPartName, targetRI);
+        }
     }
 
     internal sealed class ProgramItem
@@ -383,7 +507,7 @@ namespace TB710FUOneUI9Tool
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             _romDir = DetectRomDirectory(_baseDir);
 
-            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.1";
+            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.2";
             Size = new Size(980, 760);
             MinimumSize = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -711,7 +835,7 @@ namespace TB710FUOneUI9Tool
                 Text =
                     "• 삼성 돌비 애트모스 (4스피커 자동 회전 포함)  • 삼성 갤러리 AI (지우개/편집)  • 삼성 세컨드 스크린 (PC 무선 확장 모니터 + 터치/펜)\r\n" +
                     "• 레노버 펜 (AP602U/AP501U 커서·필기·버튼)  • 삼성 보안 폴더 (KnoxCore)  • RAM Plus(6GB) · 배터리 수명/우회 충전 · DeX 터치패드\r\n" +
-                    "• 안전장치 v1.1: SHA-256 검증 → 기기/A슬롯/4종 롤백/pvmfw 검사(높은 롤백·pvmfw 자동 맞춤 서명 지원!) → 15파티션 기록·재검사!",
+                    "• 안전장치 v1.2: SHA-256 검증 → 기기/A슬롯/4종 롤백/pvmfw 검사(높은 vbmeta_system·boot·recovery 롤백 및 pvmfw 자동 맞춤 서명 지원!) → 15파티션 기록·재검사!",
                 Location = new Point(18, 30),
                 Size = new Size(884, 68),
                 Font = new Font("Malgun Gothic", 8.9f),
@@ -1615,7 +1739,7 @@ namespace TB710FUOneUI9Tool
                 AppendLog("Sahara 로더 전송 완료.");
             }
 
-            // 4. GPT, Slot A, 4-partition Rollback Indices, pvmfw_a safety check + Auto-match vbmeta_system_a (v1.1)
+            // 4. GPT, Slot A, 4-partition Rollback Indices, pvmfw_a safety check + Auto-match vbmeta_system/boot/recovery (v1.2)
             SetStatus("4단계: 기기 파티션 표 · A슬롯 · 4종 롤백 · pvmfw 안전 검사 중...", checkOnly ? 85 : 38);
             string gpt0Path = Path.Combine(imagesDir, "gpt-lun0.bin");
             string gpt4Path = Path.Combine(imagesDir, "gpt-lun4.bin");
@@ -1627,8 +1751,10 @@ namespace TB710FUOneUI9Tool
             string devRecVbPath = Path.Combine(imagesDir, "dev-rec-vb.bin");
             string devPvmfwPath = Path.Combine(imagesDir, "dev-pvmfw.bin");
             string customVbSysPath = Path.Combine(imagesDir, "vbmeta_system_a_custom.img");
+            string customBootPath = Path.Combine(imagesDir, "boot_a_custom.img");
+            string customRecPath = Path.Combine(imagesDir, "recovery_a_custom.img");
 
-            var tempReadFiles = new[] { gpt0Path, gpt4Path, devVbSysPath, devVbMainPath, devBootTailPath, devRecTailPath, devBootVbPath, devRecVbPath, devPvmfwPath, customVbSysPath };
+            var tempReadFiles = new[] { gpt0Path, gpt4Path, devVbSysPath, devVbMainPath, devBootTailPath, devRecTailPath, devBootVbPath, devRecVbPath, devPvmfwPath, customVbSysPath, customBootPath, customRecPath };
             foreach (var p in tempReadFiles)
                 if (File.Exists(p)) File.Delete(p);
 
@@ -1708,12 +1834,15 @@ namespace TB710FUOneUI9Tool
             AppendLog(string.Format("롤백 인덱스 검사: vbmeta_system(기기={0} / 기본={1}), vbmeta_a(기기={2} / 기본={3}), boot_a(기기={4} / 기본={5}), recovery_a(기기={6} / 기본={7})",
                 devSysRI, romSysRI, devMainRI, romMainRI, devBootRI, romBootRI, devRecRI, romRecRI));
 
-            if (devMainRI > romMainRI || devBootRI > romBootRI || devRecRI > romRecRI)
+            if (devMainRI > romMainRI)
                 throw new Exception(string.Format(
-                    "기기의 메인/부트 롤백 인덱스가 기준값보다 높습니다!\n" +
-                    "• vbmeta_a: 기기={0} (기준 {1})\n• boot_a: 기기={2} (기준 {3})\n• recovery_a: 기기={4} (기준 {5})\n\n" +
-                    "안전을 위해 설치를 중단했습니다. (이 로그를 커뮤니티에 제보해 주세요!)",
-                    devMainRI, romMainRI, devBootRI, romBootRI, devRecRI, romRecRI));
+                    "기기의 메인 vbmeta_a 롤백 인덱스가 기준값보다 높습니다!\n" +
+                    "• vbmeta_a       : 기기={0} (기준 {1})\n" +
+                    "• vbmeta_system_a: 기기={2} (기준 {3})\n" +
+                    "• boot_a         : 기기={4} (기준 {5})\n" +
+                    "• recovery_a     : 기기={6} (기준 {7})\n\n" +
+                    "안전을 위해 설치를 중단했습니다. (이 4개 숫자를 커뮤니티에 제보해 주세요!)",
+                    devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI));
 
             byte[] pfBytes = null;
             bool pvmfwMatches025 = true;
@@ -1740,73 +1869,138 @@ namespace TB710FUOneUI9Tool
                 }
             }
 
-            bool needAutoResign = (devSysRI > romSysRI) || (!pvmfwMatches025);
-            ulong targetSysRI = (devSysRI > romSysRI) ? devSysRI : romSysRI;
-            byte[] customVbSysBytes = null;
-            string resignDetail = null;
+            bool needSysResign = (devSysRI > romSysRI) || (!pvmfwMatches025);
+            bool needBootResign = (devBootRI > romBootRI);
+            bool needRecResign = (devRecRI > romRecRI);
+            bool needAnyResign = needSysResign || needBootResign || needRecResign;
 
-            if (needAutoResign)
+            ulong targetSysRI = (devSysRI > romSysRI) ? devSysRI : romSysRI;
+            ulong targetBootRI = (devBootRI > romBootRI) ? devBootRI : romBootRI;
+            ulong targetRecRI = (devRecRI > romRecRI) ? devRecRI : romRecRI;
+
+            byte[] customVbSysBytes = null;
+            var resignSummaryList = new List<string>();
+
+            if (needSysResign)
             {
                 byte[] origVbSys = File.ReadAllBytes(Path.Combine(imagesDir, "vbmeta_system_a.img"));
                 bool pvmfwUpdated;
-                customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out resignDetail);
-                AppendLog("[OK] v1.1 자동 맞춤 서명 검증 통과: " + resignDetail);
+                string sysDetail;
+                customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out sysDetail);
+                resignSummaryList.Add("vbmeta_system_a(" + sysDetail + ")");
+                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
+            }
+            if (needBootResign)
+            {
+                string bootDetail;
+                AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "boot_a.img"), null, targetBootRI, "boot", true, out bootDetail);
+                resignSummaryList.Add(bootDetail);
+                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
+            }
+            if (needRecResign)
+            {
+                string recDetail;
+                AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "recovery_a.img"), null, targetRecRI, "recovery", true, out recDetail);
+                resignSummaryList.Add(recDetail);
+                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
             }
 
+            string resignSummary = string.Join(" / ", resignSummaryList.ToArray());
             AppendLog(string.Format("[PASS] 기기 안전 검증 완료 (TB710FU, A 슬롯, 지역={0}, 루팅={1}, 서명={2}).",
-                region, useKsu ? "KSU" : "비루팅", needAutoResign ? "자동맞춤(" + resignDetail + ")" : "기본(025)"));
+                region, useKsu ? "KSU" : "비루팅", needAnyResign ? "자동맞춤[" + resignSummary + "]" : "기본(025)"));
 
             if (checkOnly)
             {
-                string okMsg = needAutoResign
+                string okMsg = needAnyResign
                     ? string.Format(
-                        "기기 사전 안전 검사를 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
-                        "• 기기 롤백 인덱스({0}) / pvmfw가 기본값({1})과 다르지만,\n" +
-                        "• 나머지 파티션(vbmeta_a·boot_a·recovery_a)과 A 슬롯이 모두 안전하며,\n" +
-                        "• 도구 v1.1의 자동 맞춤 서명 테스트({2})를 100% 통과했습니다!\n\n" +
-                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다. (추가 롤백 증가 없음!)",
-                        devSysRI, romSysRI, resignDetail)
-                    : "기기 사전 안전 검사를 100% 통과했습니다!\n(기기에 아무것도 쓰지 않았습니다.)\n\n이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.";
-                ShowMsg(okMsg, "사전 안전 검사 통과", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        "기기 사전 안전 검사를 100% 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
+                        "• vbmeta_a       : 기기={0} / 기본={1} [OK]\n" +
+                        "• vbmeta_system_a: 기기={2} / 기본={3}\n" +
+                        "• boot_a         : 기기={4} / 기본={5}\n" +
+                        "• recovery_a     : 기기={6} / 기본={7}\n" +
+                        "• pvmfw_a        : {8}\n\n" +
+                        "도구 v1.2 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
+                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다! (추가 롤백 증가 없음)",
+                        devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI,
+                        pvmfwMatches025 ? "기존 025 일치" : "기기 pvmfw 자동 맞춤 대상",
+                        resignSummary)
+                    : string.Format(
+                        "기기 사전 안전 검사를 100% 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
+                        "• vbmeta_a={0}, vbmeta_system_a={1}, boot_a={2}, recovery_a={3}, pvmfw_a=일치\n\n" +
+                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.",
+                        devMainRI, devSysRI, devBootRI, devRecRI);
+                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.2)", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            if (needAutoResign)
+            try
+            {
+            if (needAnyResign)
             {
                 string askMsg = string.Format(
                     "기기의 보안 버전(롤백 인덱스) 또는 pvmfw가 기본값(025)과 다릅니다.\n\n" +
-                    "• 기기 vbmeta_system 롤백: {0} (기본값: {1})\n" +
-                    "• 자동 맞춤 서명 내용   : {2}\n\n" +
-                    "본인 기기 숫자에 딱 맞춘 4KB 서명 파일(vbmeta_system_a)로 자동 교체하여 설치할까요?\n" +
-                    "(기기의 롤백 인덱스를 추가로 올리지 않으므로 안전합니다.)",
-                    devSysRI, romSysRI, resignDetail);
-                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.1)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    "• vbmeta_a       : 기기={0} (기준 {1})\n" +
+                    "• vbmeta_system_a: 기기={2} (기준 {3})\n" +
+                    "• boot_a         : 기기={4} (기준 {5})\n" +
+                    "• recovery_a     : 기기={6} (기준 {7})\n" +
+                    "• 자동 맞춤 내용 : {8}\n\n" +
+                    "본인 기기 숫자에 딱 맞춘 서명 파일로 자동 교체하여 설치할까요?\n" +
+                    "(기기의 롤백 인덱스를 추가로 올리지 않으며, 원본 롬 파일은 건드리지 않습니다.)",
+                    devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI, resignSummary);
+                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.2)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
                     AppendLog("[중단] 사용자가 자동 맞춤 서명 설치를 취소했습니다.");
                     return;
                 }
 
-                // Write custom vbmeta_system_a without overwriting original images\vbmeta_system_a.img
-                File.WriteAllBytes(customVbSysPath, customVbSysBytes);
-                string customSha;
-                using (var sha = SHA256.Create())
-                    customSha = BitConverter.ToString(sha.ComputeHash(customVbSysBytes)).Replace("-", "").ToUpperInvariant();
-                sums["vbmeta_system_a_custom.img"] = customSha;
-
-                // Patch planXml and items list to flash vbmeta_system_a_custom.img instead of vbmeta_system_a.img
                 string planContent = File.ReadAllText(planXml, Encoding.UTF8);
-                planContent = planContent.Replace("filename=\"vbmeta_system_a.img\"", "filename=\"vbmeta_system_a_custom.img\"");
+
+                if (needSysResign)
+                {
+                    File.WriteAllBytes(customVbSysPath, customVbSysBytes);
+                    string customSha = ComputeSha256(customVbSysPath, ct);
+                    sums["vbmeta_system_a_custom.img"] = customSha;
+                    if (!planContent.Contains("filename=\"vbmeta_system_a.img\""))
+                        throw new Exception("설치 계획(XML)에서 vbmeta_system_a.img 항목을 찾지 못했습니다.");
+                    planContent = planContent.Replace("filename=\"vbmeta_system_a.img\"", "filename=\"vbmeta_system_a_custom.img\"");
+                    foreach (var it in items)
+                        if (it.Filename == "vbmeta_system_a.img") it.Filename = "vbmeta_system_a_custom.img";
+                    AppendLog("맞춤 서명 파일 생성 완료: vbmeta_system_a_custom.img (SHA256=" + customSha.Substring(0, 12) + "...)");
+                }
+
+                if (needBootResign)
+                {
+                    SetStatus("4단계: boot_a 기기 롤백 맞춤 서명 파일 생성 중...", 41);
+                    string bootDetail;
+                    AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "boot_a.img"), customBootPath, targetBootRI, "boot", false, out bootDetail);
+                    string customBootSha = ComputeSha256(customBootPath, ct);
+                    sums["boot_a_custom.img"] = customBootSha;
+                    if (!planContent.Contains("filename=\"boot_a.img\""))
+                        throw new Exception("설치 계획(XML)에서 boot_a.img 항목을 찾지 못했습니다.");
+                    planContent = planContent.Replace("filename=\"boot_a.img\"", "filename=\"boot_a_custom.img\"");
+                    foreach (var it in items)
+                        if (it.Filename == "boot_a.img") it.Filename = "boot_a_custom.img";
+                    AppendLog("맞춤 서명 파일 생성 완료: boot_a_custom.img (SHA256=" + customBootSha.Substring(0, 12) + "...)");
+                }
+
+                if (needRecResign)
+                {
+                    SetStatus("4단계: recovery_a 기기 롤백 맞춤 서명 파일 생성 중...", 43);
+                    string recDetail;
+                    AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "recovery_a.img"), customRecPath, targetRecRI, "recovery", false, out recDetail);
+                    string customRecSha = ComputeSha256(customRecPath, ct);
+                    sums["recovery_a_custom.img"] = customRecSha;
+                    if (!planContent.Contains("filename=\"recovery_a.img\""))
+                        throw new Exception("설치 계획(XML)에서 recovery_a.img 항목을 찾지 못했습니다.");
+                    planContent = planContent.Replace("filename=\"recovery_a.img\"", "filename=\"recovery_a_custom.img\"");
+                    foreach (var it in items)
+                        if (it.Filename == "recovery_a.img") it.Filename = "recovery_a_custom.img";
+                    AppendLog("맞춤 서명 파일 생성 완료: recovery_a_custom.img (SHA256=" + customRecSha.Substring(0, 12) + "...)");
+                }
+
                 planXml = Path.Combine(workDir, string.Format("rawprogram-{0}-{1}-custom.xml", region.ToLowerInvariant(), useKsu ? "ksu" : "noroot"));
                 File.WriteAllText(planXml, planContent, new UTF8Encoding(false));
-                foreach (var it in items)
-                {
-                    if (it.Filename == "vbmeta_system_a.img") it.Filename = "vbmeta_system_a_custom.img";
-                }
-                AppendLog("맞춤 서명 파일 생성 완료: vbmeta_system_a_custom.img (SHA256=" + customSha.Substring(0, 12) + "...)");
             }
-
-            try
-            {
             // 5. Flash 15 partitions
             AppendLog("5단계: 15개 파티션 기록 중 (약 8~10분 소요, 절대 케이블을 뽑지 마세요!)...");
             SetStatus("5단계: 태블릿에 롬 이미지 기록 중 (절대 케이블 분리 금지)...", 45);
@@ -1877,8 +2071,9 @@ namespace TB710FUOneUI9Tool
             }
             finally
             {
-                if (File.Exists(customVbSysPath))
-                    try { File.Delete(customVbSysPath); } catch { }
+                foreach (var cp in new[] { customVbSysPath, customBootPath, customRecPath })
+                    if (File.Exists(cp))
+                        try { File.Delete(cp); } catch { }
             }
         }
 
