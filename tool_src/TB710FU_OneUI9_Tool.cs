@@ -1,5 +1,6 @@
-// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.0)
+// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.1)
 // Target: Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU, PRC & ROW)
+// v1.1: Automatic vbmeta_system_a rollback index & pvmfw_a matching (zero extra rollback bump)
 // Built with native Windows .NET Framework 4.x WinForms (zero external runtime dependencies)
 // License: MIT (Open-source, readable single-file source included in release)
 
@@ -23,11 +24,271 @@ namespace TB710FUOneUI9Tool
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static int Main(string[] args)
         {
+            // Headless self-test mode for automated avbtool cross-verification:
+            //   TB710FU_OneUI9_Tool.exe --test-resign <in_vbmeta_sys> <out_vbmeta_sys> <target_ri> [dev_pvmfw] [dev_vbmeta_sys]
+            if (args != null && args.Length >= 4 && args[0] == "--test-resign")
+            {
+                try
+                {
+                    byte[] inVb = File.ReadAllBytes(args[1]);
+                    ulong targetRi = ulong.Parse(args[3]);
+                    byte[] devPvmfw = (args.Length >= 5 && !string.IsNullOrEmpty(args[4]) && File.Exists(args[4])) ? File.ReadAllBytes(args[4]) : null;
+                    byte[] devVbSys = (args.Length >= 6 && !string.IsNullOrEmpty(args[5]) && File.Exists(args[5])) ? File.ReadAllBytes(args[5]) : null;
+                    bool pvmfwChanged;
+                    string summary;
+                    byte[] outVb = AvbResigner.ResignVbmetaSystem(inVb, targetRi, devPvmfw, devVbSys, out pvmfwChanged, out summary);
+                    File.WriteAllBytes(args[2], outVb);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    File.WriteAllText(args[2] + ".err.txt", ex.ToString(), Encoding.UTF8);
+                    return 2;
+                }
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Pure .NET 4.x AVB 2.0 vbmeta_system_a.img resigner using the public AOSP testkey_rsa2048.pem
+    /// (from Android Open Source Project external/avb/test/data/testkey_rsa2048.pem).
+    /// Allows devices with a higher vbmeta_system rollback index (e.g. Pixel OS / newer ZUI updates)
+    /// or updated pvmfw_a to boot cleanly without increasing rollback index beyond the device's own value.
+    /// </summary>
+    internal static class AvbResigner
+    {
+        private const string AospTestKeyRsa2048Xml =
+            "<RSAKeyValue><Modulus>xlVR3TIkouAOvH79vaJTgFhpfvVKQIeVkFRZPVXK/zY0Gvrh4JAqGjJoW/PfrQv5sdD36qtHH3a+G5hLZ6Ni+t/mtfjucxZfuLGC3kmJ1T3XqEKZgXXI2IR7vVSoImREvDQGEDyJwtHzLANlkbGg0cghVhWZSCAndO8BenalC2v94/rtDfkPekH6dgU3Sf40T0sBSeSY94mOzTaqOR2pfV1rWlLRdWmo33zeHBv52Rlbt0dMuXAureXWiHztkm5GCBC1dgM+CaxNtizNEgC91KcD0xuRCCM2WxH+r1lpszyIJDctYbrFmVEYl/kjQpafhy7Nsk1fqSTyRdriZSYmTQ==</Modulus><Exponent>AQAB</Exponent><P>6zufthmo1pqC6i98h1FGzHFmvXIkDIOyvrDfIYiYNliO7hzhZj3l6w7aQ/cUDinRzsWFAXmg5vWsG4cQ+nfpykvhoZ4rztxqpN+rrdZkC6OhNmmv0ukFFuQvvD/EbuOlD9yWkDywfMcZCz+d6XGg60LsTXXwWJGC8P+N2GUzIv0=</P><Q>19e/Kg3WmmV9PbFHxA6NJn5DflL/5IC0y4GcfHeXSofZtsGNy8zUw0NaOdEPJpiGJG6L4oDu2p+JvT35ekHeDkPo6/uWz8t3HRL9VyZVa2JrYcrzLyIsa2iSgFkpDkBoVfaJBTz60LiHr0aclhAqo3CAJTOHz6AdfljjqgOJOZE=</Q><DP>YpOx8lX+czB8/Da6MNrWmIZNT8atZLEsDs2ANEVRxDSIcTCZJId7+m1W+nRoaycLTWNowZ1+2ErLvR10+AGYb7Ys79Wg9idYaY9yGn9lnZsMzAiuLeyIvXcSqgjvAKlVWrhOQFOughvNWvFl85YyoWSCMlPiTLtt7CCsCKsgKuE=</DP><DQ>YHSKehmbCH5IHJSntIaoL0aHlOE0d4HIyZTPQJQU6PqSoWgXnLaZcfUcUfAJ7D6G26sHGh5yHwLig845OZhLymYwpZxVxeBwB28gBZ0c2RMvV5FhYXPNE+a0aWTuwu6ncZrtmoiosTN1dy9/9FOfKlCxA27mxzMPWxIQEz7nSPE=</DQ><InverseQ>cQSIyb+Gv1PjWFtCL8thqdaeUXDW576iwq4XxtdC7Gecc24VP9z738C9aGCobps4Qe76n8g+tibi0ExiXCzKHidcLIaAMktssh/MrAoBYK0f0vCfINWE6jAYf2yF1H6xbcTD3vF5/TYoAfhWU0A0SYFXixA2pZa+xitwWbas50s=</InverseQ><D>vpCYGgrl/MGAJ0l1kNH5nWZV5zDUaXBdGtKQ9EgMxm9UXWAVzGl4qrcoYsHOdzz8bAg3TXnI2siDHYyVVz08C4U67joDEv26d4HIFsFd+FB1eCyVxjhgBPo20tIWwwTIrnTmJo+kZlbIac/Rtc2QkkDTFx2lrBGJF+fV6c86Ad/OJ0bpdkIBLcM1DUfV5ac4LSQS5N0gApL7DZkPw1vCFh1y4PLy59S81Sdntwdeh+DKBNkwh8anzIK9NyA0USaIJHp0LkLBYXr2E6P5ich0lmr1YMzBxvSOZvnnqReFsoY9WOFsigLjCPvXRwF/4ey7fFxQkAoeQ25FRsxq9+LFgQ==</D></RSAKeyValue>";
+
+        public static ulong ReadU64BE(byte[] b, int off)
+        {
+            ulong v = 0;
+            for (int i = 0; i < 8; i++) v = (v << 8) | b[off + i];
+            return v;
+        }
+
+        public static uint ReadU32BE(byte[] b, int off)
+        {
+            return ((uint)b[off] << 24) | ((uint)b[off + 1] << 16) | ((uint)b[off + 2] << 8) | b[off + 3];
+        }
+
+        public static void WriteU64BE(byte[] b, int off, ulong v)
+        {
+            for (int i = 7; i >= 0; i--) { b[off + i] = (byte)(v & 0xFF); v >>= 8; }
+        }
+
+        public static ulong ReadRollbackIndex(byte[] b, int baseOff)
+        {
+            if (b == null || b.Length < baseOff + 128) return 0;
+            if (Encoding.ASCII.GetString(b, baseOff, 4) != "AVB0") return 0;
+            return ReadU64BE(b, baseOff + 112);
+        }
+
+        public static bool TryParseAvbFooter(byte[] tailBlock, out ulong origImgSize, out ulong vbOffset, out ulong vbSize)
+        {
+            origImgSize = 0; vbOffset = 0; vbSize = 0;
+            if (tailBlock == null || tailBlock.Length < 64) return false;
+            int fOff = tailBlock.Length - 64;
+            if (Encoding.ASCII.GetString(tailBlock, fOff, 4) != "AVBf") return false;
+            origImgSize = ReadU64BE(tailBlock, fOff + 12);
+            vbOffset = ReadU64BE(tailBlock, fOff + 20);
+            vbSize = ReadU64BE(tailBlock, fOff + 28);
+            return origImgSize > 0 && vbSize >= 256;
+        }
+
+        private static bool TryFindHashDescriptorInVbmeta(byte[] vb, int baseOff, string targetName,
+            out int imgSizeOff, out ulong imgSize, out int saltOff, out byte[] salt, out int digOff, out byte[] dig)
+        {
+            imgSizeOff = -1; imgSize = 0; saltOff = -1; salt = null; digOff = -1; dig = null;
+            if (vb == null || vb.Length < baseOff + 256) return false;
+            if (Encoding.ASCII.GetString(vb, baseOff, 4) != "AVB0") return false;
+            long authSz = (long)ReadU64BE(vb, baseOff + 12);
+            long auxSz = (long)ReadU64BE(vb, baseOff + 20);
+            long descOff = (long)ReadU64BE(vb, baseOff + 96);
+            long descSz = (long)ReadU64BE(vb, baseOff + 104);
+            long auxStart = baseOff + 256 + authSz;
+            if (auxStart + auxSz > vb.Length) return false;
+
+            long off = descOff;
+            while (off + 16 <= descOff + descSz)
+            {
+                long abs = auxStart + off;
+                ulong tag = ReadU64BE(vb, (int)abs);
+                long nbytes = (long)ReadU64BE(vb, (int)abs + 8);
+                if (nbytes < 0 || abs + 16 + nbytes > auxStart + auxSz) break;
+                if (tag == 2 && nbytes >= 116)
+                {
+                    int body = (int)abs + 16;
+                    ulong isz = ReadU64BE(vb, body);
+                    string halg = Encoding.ASCII.GetString(vb, body + 8, 32).TrimEnd('\0');
+                    int pnLen = (int)ReadU32BE(vb, body + 40);
+                    int sLen = (int)ReadU32BE(vb, body + 44);
+                    int dLen = (int)ReadU32BE(vb, body + 48);
+                    int pStart = body + 116;
+                    if (pStart + pnLen + sLen + dLen <= body + nbytes)
+                    {
+                        string pname = Encoding.ASCII.GetString(vb, pStart, pnLen);
+                        if (pname == targetName && halg == "sha256" && sLen == 32 && dLen == 32)
+                        {
+                            imgSizeOff = body;
+                            imgSize = isz;
+                            saltOff = pStart + pnLen;
+                            salt = new byte[32];
+                            Array.Copy(vb, saltOff, salt, 0, 32);
+                            digOff = saltOff + 32;
+                            dig = new byte[32];
+                            Array.Copy(vb, digOff, dig, 0, 32);
+                            return true;
+                        }
+                    }
+                }
+                off += 16 + nbytes;
+            }
+            return false;
+        }
+
+        private static byte[] ComputeSaltedSha256(byte[] salt, byte[] imageBytes, ulong imgSize)
+        {
+            using (var sha = SHA256.Create())
+            {
+                sha.TransformBlock(salt, 0, salt.Length, null, 0);
+                sha.TransformFinalBlock(imageBytes, 0, (int)imgSize);
+                return sha.Hash;
+            }
+        }
+
+        private static bool BytesEqual(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        public static byte[] ResignVbmetaSystem(byte[] origVbmetaSys, ulong targetRI, byte[] devPvmfwBytes, byte[] devVbmetaSysBytes,
+            out bool pvmfwUpdated, out string detailMsg)
+        {
+            pvmfwUpdated = false;
+            if (origVbmetaSys == null || origVbmetaSys.Length < 4096 || Encoding.ASCII.GetString(origVbmetaSys, 0, 4) != "AVB0")
+                throw new Exception("원본 vbmeta_system_a.img 헤더가 올바르지 않습니다.");
+
+            byte[] data = (byte[])origVbmetaSys.Clone();
+            int authSz = (int)ReadU64BE(data, 12);
+            int auxSz = (int)ReadU64BE(data, 20);
+            uint alg = ReadU32BE(data, 28);
+            int hashOff = (int)ReadU64BE(data, 32);
+            int hashSz = (int)ReadU64BE(data, 40);
+            int sigOff = (int)ReadU64BE(data, 48);
+            int sigSz = (int)ReadU64BE(data, 56);
+
+            if (alg != 1 || hashSz != 32 || sigSz != 256 || 256 + authSz + auxSz > data.Length)
+                throw new Exception("vbmeta_system_a.img 알고리즘/크기 규격이 예상(SHA256_RSA2048)과 다릅니다.");
+
+            // Check & update pvmfw HashDescriptor if device pvmfw_a differs from stock 025
+            if (devPvmfwBytes != null && devPvmfwBytes.Length > 0)
+            {
+                int dstImgSzOff, dstSaltOff, dstDigOff;
+                ulong dstImgSz;
+                byte[] dstSalt, dstDig;
+                if (!TryFindHashDescriptorInVbmeta(data, 0, "pvmfw", out dstImgSzOff, out dstImgSz, out dstSaltOff, out dstSalt, out dstDigOff, out dstDig))
+                    throw new Exception("원본 vbmeta_system_a.img에서 pvmfw 디스크립터를 찾지 못했습니다.");
+
+                bool matchesOrig = ((ulong)devPvmfwBytes.Length >= dstImgSz) &&
+                                   BytesEqual(ComputeSaltedSha256(dstSalt, devPvmfwBytes, dstImgSz), dstDig);
+                if (!matchesOrig)
+                {
+                    ulong newImgSz = 0;
+                    byte[] newSalt = null;
+                    byte[] newDig = null;
+                    string srcMethod = null;
+
+                    // Priority 1: Extract from device pvmfw_a's own AVBf footer VBMeta
+                    ulong pfOrigSz, pfVbOff, pfVbSz;
+                    if (TryParseAvbFooter(devPvmfwBytes, out pfOrigSz, out pfVbOff, out pfVbSz) &&
+                        pfVbOff + pfVbSz <= (ulong)devPvmfwBytes.Length)
+                    {
+                        int tmp1, tmp2, tmp3;
+                        ulong exSz; byte[] exSalt, exDig;
+                        if (TryFindHashDescriptorInVbmeta(devPvmfwBytes, (int)pfVbOff, "pvmfw", out tmp1, out exSz, out tmp2, out exSalt, out tmp3, out exDig) &&
+                            exSz <= (ulong)devPvmfwBytes.Length &&
+                            BytesEqual(ComputeSaltedSha256(exSalt, devPvmfwBytes, exSz), exDig))
+                        {
+                            newImgSz = exSz; newSalt = exSalt; newDig = exDig; srcMethod = "pvmfw_a AVBf";
+                        }
+                    }
+
+                    // Priority 2: Extract from device dev-vbmeta-sys.bin
+                    if (newDig == null && devVbmetaSysBytes != null)
+                    {
+                        int tmp1, tmp2, tmp3;
+                        ulong exSz; byte[] exSalt, exDig;
+                        if (TryFindHashDescriptorInVbmeta(devVbmetaSysBytes, 0, "pvmfw", out tmp1, out exSz, out tmp2, out exSalt, out tmp3, out exDig) &&
+                            exSz <= (ulong)devPvmfwBytes.Length &&
+                            BytesEqual(ComputeSaltedSha256(exSalt, devPvmfwBytes, exSz), exDig))
+                        {
+                            newImgSz = exSz; newSalt = exSalt; newDig = exDig; srcMethod = "device vbmeta_system_a";
+                        }
+                    }
+
+                    // Priority 3: Compute directly using AVBf orig_image_size + existing 32-byte salt
+                    if (newDig == null && TryParseAvbFooter(devPvmfwBytes, out pfOrigSz, out pfVbOff, out pfVbSz) &&
+                        pfOrigSz > 0 && pfOrigSz <= (ulong)(devPvmfwBytes.Length - 64))
+                    {
+                        newImgSz = pfOrigSz;
+                        newSalt = dstSalt;
+                        newDig = ComputeSaltedSha256(newSalt, devPvmfwBytes, newImgSz);
+                        srcMethod = "computed from AVBf size";
+                    }
+
+                    if (newDig == null)
+                        throw new Exception("기기의 pvmfw_a에서 유효한 AVB 해시 정보를 추출하지 못했습니다. 안전을 위해 설치를 중단합니다.");
+
+                    WriteU64BE(data, dstImgSzOff, newImgSz);
+                    Array.Copy(newSalt, 0, data, dstSaltOff, 32);
+                    Array.Copy(newDig, 0, data, dstDigOff, 32);
+                    pvmfwUpdated = true;
+                    detailMsg = string.Format("RI={0}, pvmfw 자동 맞춤({1}, size={2})", targetRI, srcMethod, newImgSz);
+                }
+                else
+                {
+                    detailMsg = string.Format("RI={0}, pvmfw 기존 025 일치", targetRI);
+                }
+            }
+            else
+            {
+                detailMsg = string.Format("RI={0}", targetRI);
+            }
+
+            // Set target rollback_index (offset 112..119 big-endian)
+            WriteU64BE(data, 112, targetRI);
+
+            // Compute hash & RSA-2048 PKCS#1 v1.5 SHA-256 signature over (Header[0..256] || AuxBlock)
+            byte[] toSign = new byte[256 + auxSz];
+            Array.Copy(data, 0, toSign, 0, 256);
+            Array.Copy(data, 256 + authSz, toSign, 256, auxSz);
+
+            byte[] hash;
+            using (var sha = SHA256.Create())
+                hash = sha.ComputeHash(toSign);
+            Array.Copy(hash, 0, data, 256 + hashOff, 32);
+
+            byte[] sig;
+            using (var rsa = new RSACryptoServiceProvider(2048))
+            {
+                rsa.PersistKeyInCsp = false;
+                rsa.FromXmlString(AospTestKeyRsa2048Xml);
+                sig = rsa.SignData(toSign, CryptoConfig.MapNameToOID("SHA256"));
+                if (sig.Length != 256 || !rsa.VerifyData(toSign, CryptoConfig.MapNameToOID("SHA256"), sig))
+                    throw new Exception("vbmeta_system_a RSA-2048 재서명 자체 검증에 실패했습니다.");
+            }
+            Array.Copy(sig, 0, data, 256 + sigOff, 256);
+            return data;
         }
     }
 
@@ -122,7 +383,7 @@ namespace TB710FUOneUI9Tool
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             _romDir = DetectRomDirectory(_baseDir);
 
-            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.0";
+            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.1";
             Size = new Size(980, 760);
             MinimumSize = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -450,7 +711,7 @@ namespace TB710FUOneUI9Tool
                 Text =
                     "• 삼성 돌비 애트모스 (4스피커 자동 회전 포함)  • 삼성 갤러리 AI (지우개/편집)  • 삼성 세컨드 스크린 (PC 무선 확장 모니터 + 터치/펜)\r\n" +
                     "• 레노버 펜 (AP602U/AP501U 커서·필기·버튼)  • 삼성 보안 폴더 (KnoxCore)  • RAM Plus(6GB) · 배터리 수명/우회 충전 · DeX 터치패드\r\n" +
-                    "• 안전장치: 설치 전 SHA-256 무결성 검증 → TB710FU 기기/A슬롯/롤백 인덱스/pvmfw 일치 확인 → 기록 후 15개 파티션 전체 재검사 후 재부팅!",
+                    "• 안전장치 v1.1: SHA-256 검증 → 기기/A슬롯/4종 롤백/pvmfw 검사(높은 롤백·pvmfw 자동 맞춤 서명 지원!) → 15파티션 기록·재검사!",
                 Location = new Point(18, 30),
                 Size = new Size(884, 68),
                 Font = new Font("Malgun Gothic", 8.9f),
@@ -1354,26 +1615,66 @@ namespace TB710FUOneUI9Tool
                 AppendLog("Sahara 로더 전송 완료.");
             }
 
-            // 4. GPT, Slot A, Rollback Index, pvmfw_a safety check
-            SetStatus("4단계: 기기 파티션 표 · A슬롯 · 롤백 · pvmfw 안전 검사 중...", checkOnly ? 85 : 38);
+            // 4. GPT, Slot A, 4-partition Rollback Indices, pvmfw_a safety check + Auto-match vbmeta_system_a (v1.1)
+            SetStatus("4단계: 기기 파티션 표 · A슬롯 · 4종 롤백 · pvmfw 안전 검사 중...", checkOnly ? 85 : 38);
             string gpt0Path = Path.Combine(imagesDir, "gpt-lun0.bin");
             string gpt4Path = Path.Combine(imagesDir, "gpt-lun4.bin");
-            string devVbPath = Path.Combine(imagesDir, "dev-vbmeta-sys.bin");
+            string devVbSysPath = Path.Combine(imagesDir, "dev-vbmeta-sys.bin");
+            string devVbMainPath = Path.Combine(imagesDir, "dev-vbmeta-main.bin");
+            string devBootTailPath = Path.Combine(imagesDir, "dev-boot-tail.bin");
+            string devRecTailPath = Path.Combine(imagesDir, "dev-rec-tail.bin");
+            string devBootVbPath = Path.Combine(imagesDir, "dev-boot-vb.bin");
+            string devRecVbPath = Path.Combine(imagesDir, "dev-rec-vb.bin");
             string devPvmfwPath = Path.Combine(imagesDir, "dev-pvmfw.bin");
-            foreach (var p in new[] { gpt0Path, gpt4Path, devVbPath, devPvmfwPath })
+            string customVbSysPath = Path.Combine(imagesDir, "vbmeta_system_a_custom.img");
+
+            var tempReadFiles = new[] { gpt0Path, gpt4Path, devVbSysPath, devVbMainPath, devBootTailPath, devRecTailPath, devBootVbPath, devRecVbPath, devPvmfwPath, customVbSysPath };
+            foreach (var p in tempReadFiles)
                 if (File.Exists(p)) File.Delete(p);
 
             string readChk = WriteEdlXml(workDir, "read-check.xml",
                 "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"gpt-lun0.bin\" num_partition_sectors=\"8\" physical_partition_number=\"0\" start_sector=\"0\" />",
                 "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"gpt-lun4.bin\" num_partition_sectors=\"8\" physical_partition_number=\"4\" start_sector=\"0\" />",
-                "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-vbmeta-sys.bin\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"4990344\" />");
+                "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-vbmeta-sys.bin\" num_partition_sectors=\"16\" physical_partition_number=\"0\" start_sector=\"4990344\" />",
+                "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-vbmeta-main.bin\" num_partition_sectors=\"16\" physical_partition_number=\"4\" start_sector=\"136634\" />",
+                "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-boot-tail.bin\" num_partition_sectors=\"1\" physical_partition_number=\"4\" start_sector=\"136581\" />",
+                "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-rec-tail.bin\" num_partition_sectors=\"1\" physical_partition_number=\"4\" start_sector=\"339589\" />");
             SendEdlXml(fh, comArg, imagesDir, workDir, readChk, ct, true);
 
             var g0 = ParseGpt(gpt0Path);
             var g4 = ParseGpt(gpt4Path);
-            ulong devRI = ReadAvbRollbackIndex(devVbPath);
-            ulong romRI = ReadAvbRollbackIndex(Path.Combine(imagesDir, "vbmeta_system_a.img"));
-            foreach (var p in new[] { gpt0Path, gpt4Path, devVbPath })
+            byte[] devVbSysBytes = File.ReadAllBytes(devVbSysPath);
+            byte[] devVbMainBytes = File.ReadAllBytes(devVbMainPath);
+            byte[] devBootTailBytes = File.ReadAllBytes(devBootTailPath);
+            byte[] devRecTailBytes = File.ReadAllBytes(devRecTailPath);
+
+            ulong devSysRI = AvbResigner.ReadRollbackIndex(devVbSysBytes, 0);
+            ulong devMainRI = AvbResigner.ReadRollbackIndex(devVbMainBytes, 0);
+            ulong romSysRI = ReadAvbRollbackIndex(Path.Combine(imagesDir, "vbmeta_system_a.img"));
+            ulong romMainRI = ReadAvbRollbackIndex(Path.Combine(imagesDir, region == "PRC" ? "vbmeta_a-prc.img" : "vbmeta_a.img"));
+            ulong romBootRI = 1736035200UL;
+            ulong romRecRI = 1UL;
+
+            // Also inspect device boot_a & recovery_a AVB rollback index if AVBf footer exists
+            ulong devBootRI = 0, devRecRI = 0;
+            ulong bOrigSz, bVbOff, bVbSz, rOrigSz, rVbOff, rVbSz;
+            var chainReads = new List<string>();
+            bool hasBootFooter = AvbResigner.TryParseAvbFooter(devBootTailBytes, out bOrigSz, out bVbOff, out bVbSz) && bVbOff < 100663296UL;
+            bool hasRecFooter = AvbResigner.TryParseAvbFooter(devRecTailBytes, out rOrigSz, out rVbOff, out rVbSz) && rVbOff < 104857600UL;
+            if (hasBootFooter)
+                chainReads.Add(string.Format("  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-boot-vb.bin\" num_partition_sectors=\"2\" physical_partition_number=\"4\" start_sector=\"{0}\" />", 112006L + (long)(bVbOff / 4096UL)));
+            if (hasRecFooter)
+                chainReads.Add(string.Format("  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-rec-vb.bin\" num_partition_sectors=\"2\" physical_partition_number=\"4\" start_sector=\"{0}\" />", 313990L + (long)(rVbOff / 4096UL)));
+            if (chainReads.Count > 0)
+            {
+                SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "read-chain-ri.xml", chainReads.ToArray()), ct, true);
+                if (hasBootFooter && File.Exists(devBootVbPath))
+                    devBootRI = AvbResigner.ReadRollbackIndex(File.ReadAllBytes(devBootVbPath), (int)(bVbOff % 4096UL));
+                if (hasRecFooter && File.Exists(devRecVbPath))
+                    devRecRI = AvbResigner.ReadRollbackIndex(File.ReadAllBytes(devRecVbPath), (int)(rVbOff % 4096UL));
+            }
+
+            foreach (var p in new[] { gpt0Path, gpt4Path, devVbSysPath, devVbMainPath, devBootTailPath, devRecTailPath, devBootVbPath, devRecVbPath })
                 if (File.Exists(p)) File.Delete(p);
 
             var expected = new[]
@@ -1402,12 +1703,20 @@ namespace TB710FUOneUI9Tool
             ulong bAct = g4.ContainsKey("boot_b") ? ((g4["boot_b"].Attr >> 50) & 1UL) : 0UL;
             AppendLog(string.Format("슬롯 상태: A active={0}, B active={1}", aAct, bAct));
             if (aAct != 1 || bAct == 1)
-                throw new Exception("현재 B 슬롯이 활성 상태입니다! A 슬롯 상태에서만 설치해야 합니다.");
+                throw new Exception("현재 B 슬롯이 활성 상태입니다!\nA 슬롯 상태에서만 설치해야 합니다. (타 롬 사용 중 B 슬롯인 경우 fastboot --set-active=a 또는 레노버 RSA 복구 후 시도해 주세요.)");
 
-            AppendLog(string.Format("보안 버전(롤백 인덱스): 기기={0} / 이번 롬={1}", devRI, romRI));
-            if (devRI > romRI)
-                throw new Exception(string.Format("기기의 롤백 인덱스({0})가 이번 롬({1})보다 높습니다! 설치를 안전하게 중단합니다.", devRI, romRI));
+            AppendLog(string.Format("롤백 인덱스 검사: vbmeta_system(기기={0} / 기본={1}), vbmeta_a(기기={2} / 기본={3}), boot_a(기기={4} / 기본={5}), recovery_a(기기={6} / 기본={7})",
+                devSysRI, romSysRI, devMainRI, romMainRI, devBootRI, romBootRI, devRecRI, romRecRI));
 
+            if (devMainRI > romMainRI || devBootRI > romBootRI || devRecRI > romRecRI)
+                throw new Exception(string.Format(
+                    "기기의 메인/부트 롤백 인덱스가 기준값보다 높습니다!\n" +
+                    "• vbmeta_a: 기기={0} (기준 {1})\n• boot_a: 기기={2} (기준 {3})\n• recovery_a: 기기={4} (기준 {5})\n\n" +
+                    "안전을 위해 설치를 중단했습니다. (이 로그를 커뮤니티에 제보해 주세요!)",
+                    devMainRI, romMainRI, devBootRI, romBootRI, devRecRI, romRecRI));
+
+            byte[] pfBytes = null;
+            bool pvmfwMatches025 = true;
             if (g4.ContainsKey("pvmfw_a"))
             {
                 var pf = g4["pvmfw_a"];
@@ -1415,29 +1724,89 @@ namespace TB710FUOneUI9Tool
                 string px = WriteEdlXml(workDir, "read-pvmfw.xml",
                     string.Format("  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-pvmfw.bin\" num_partition_sectors=\"{0}\" physical_partition_number=\"4\" start_sector=\"{1}\" />", pfSectors, pf.First));
                 SendEdlXml(fh, comArg, imagesDir, workDir, px, ct, true);
-                byte[] pfBytes = File.ReadAllBytes(devPvmfwPath);
+                pfBytes = File.ReadAllBytes(devPvmfwPath);
                 string pfHex = BitConverter.ToString(pfBytes).Replace("-", "").ToLowerInvariant();
-                if (pfHex.Contains(ExpectedPvmfwHex))
+                pvmfwMatches025 = pfHex.Contains(ExpectedPvmfwHex);
+                if (pvmfwMatches025)
                 {
-                    AppendLog("[OK] pvmfw_a 해시 일치 확인 (부팅 corrupt 위험 없음).");
+                    AppendLog("[OK] pvmfw_a 해시 일치 확인 (ZUI 025 기준과 동일).");
                     File.Delete(devPvmfwPath);
                 }
                 else
                 {
                     File.Copy(devPvmfwPath, Path.Combine(workDir, "dev-pvmfw.bin"), true);
                     File.Delete(devPvmfwPath);
-                    throw new Exception("기기의 pvmfw_a 해시가 ZUI 17.5.04.025 기준값과 다릅니다! (work\\dev-pvmfw.bin에 백업됨) 안전을 위해 설치를 중단합니다.");
+                    AppendLog("[안내] 기기의 pvmfw_a가 ZUI 025 기준과 다릅니다 (work\\dev-pvmfw.bin에 백업됨). 자동 맞춤 서명을 준비합니다...");
                 }
             }
 
-            AppendLog(string.Format("[PASS] 기기 안전 검증 완료 (TB710FU, A 슬롯, 롤백·pvmfw 정상, 지역={0}, 루팅={1}).", region, useKsu ? "KSU" : "비루팅"));
+            bool needAutoResign = (devSysRI > romSysRI) || (!pvmfwMatches025);
+            ulong targetSysRI = (devSysRI > romSysRI) ? devSysRI : romSysRI;
+            byte[] customVbSysBytes = null;
+            string resignDetail = null;
+
+            if (needAutoResign)
+            {
+                byte[] origVbSys = File.ReadAllBytes(Path.Combine(imagesDir, "vbmeta_system_a.img"));
+                bool pvmfwUpdated;
+                customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out resignDetail);
+                AppendLog("[OK] v1.1 자동 맞춤 서명 검증 통과: " + resignDetail);
+            }
+
+            AppendLog(string.Format("[PASS] 기기 안전 검증 완료 (TB710FU, A 슬롯, 지역={0}, 루팅={1}, 서명={2}).",
+                region, useKsu ? "KSU" : "비루팅", needAutoResign ? "자동맞춤(" + resignDetail + ")" : "기본(025)"));
+
             if (checkOnly)
             {
-                ShowMsg("기기 사전 안전 검사를 100% 통과했습니다!\n(기기에 아무것도 쓰지 않았습니다.)\n\n이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.",
-                    "사전 안전 검사 통과", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                string okMsg = needAutoResign
+                    ? string.Format(
+                        "기기 사전 안전 검사를 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
+                        "• 기기 롤백 인덱스({0}) / pvmfw가 기본값({1})과 다르지만,\n" +
+                        "• 나머지 파티션(vbmeta_a·boot_a·recovery_a)과 A 슬롯이 모두 안전하며,\n" +
+                        "• 도구 v1.1의 자동 맞춤 서명 테스트({2})를 100% 통과했습니다!\n\n" +
+                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다. (추가 롤백 증가 없음!)",
+                        devSysRI, romSysRI, resignDetail)
+                    : "기기 사전 안전 검사를 100% 통과했습니다!\n(기기에 아무것도 쓰지 않았습니다.)\n\n이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.";
+                ShowMsg(okMsg, "사전 안전 검사 통과", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            if (needAutoResign)
+            {
+                string askMsg = string.Format(
+                    "기기의 보안 버전(롤백 인덱스) 또는 pvmfw가 기본값(025)과 다릅니다.\n\n" +
+                    "• 기기 vbmeta_system 롤백: {0} (기본값: {1})\n" +
+                    "• 자동 맞춤 서명 내용   : {2}\n\n" +
+                    "본인 기기 숫자에 딱 맞춘 4KB 서명 파일(vbmeta_system_a)로 자동 교체하여 설치할까요?\n" +
+                    "(기기의 롤백 인덱스를 추가로 올리지 않으므로 안전합니다.)",
+                    devSysRI, romSysRI, resignDetail);
+                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.1)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                {
+                    AppendLog("[중단] 사용자가 자동 맞춤 서명 설치를 취소했습니다.");
+                    return;
+                }
+
+                // Write custom vbmeta_system_a without overwriting original images\vbmeta_system_a.img
+                File.WriteAllBytes(customVbSysPath, customVbSysBytes);
+                string customSha;
+                using (var sha = SHA256.Create())
+                    customSha = BitConverter.ToString(sha.ComputeHash(customVbSysBytes)).Replace("-", "").ToUpperInvariant();
+                sums["vbmeta_system_a_custom.img"] = customSha;
+
+                // Patch planXml and items list to flash vbmeta_system_a_custom.img instead of vbmeta_system_a.img
+                string planContent = File.ReadAllText(planXml, Encoding.UTF8);
+                planContent = planContent.Replace("filename=\"vbmeta_system_a.img\"", "filename=\"vbmeta_system_a_custom.img\"");
+                planXml = Path.Combine(workDir, string.Format("rawprogram-{0}-{1}-custom.xml", region.ToLowerInvariant(), useKsu ? "ksu" : "noroot"));
+                File.WriteAllText(planXml, planContent, new UTF8Encoding(false));
+                foreach (var it in items)
+                {
+                    if (it.Filename == "vbmeta_system_a.img") it.Filename = "vbmeta_system_a_custom.img";
+                }
+                AppendLog("맞춤 서명 파일 생성 완료: vbmeta_system_a_custom.img (SHA256=" + customSha.Substring(0, 12) + "...)");
+            }
+
+            try
+            {
             // 5. Flash 15 partitions
             AppendLog("5단계: 15개 파티션 기록 중 (약 8~10분 소요, 절대 케이블을 뽑지 마세요!)...");
             SetStatus("5단계: 태블릿에 롬 이미지 기록 중 (절대 케이블 분리 금지)...", 45);
@@ -1505,6 +1874,12 @@ namespace TB710FUOneUI9Tool
                 "TB710FU One UI 9.0 설치와 15개 파티션 무결성 재검사가 100% 완료되었습니다!\n\n" +
                 "태블릿이 자동으로 재부팅됩니다.\n첫 부팅(초기화 포함)은 약 3~5분 정도 걸릴 수 있으니 잠시 기다려 주세요.",
                 "설치 완료!", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally
+            {
+                if (File.Exists(customVbSysPath))
+                    try { File.Delete(customVbSysPath); } catch { }
+            }
         }
 
         private string WriteEdlXml(string workDir, string name, params string[] lines)
