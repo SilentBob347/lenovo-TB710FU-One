@@ -1,0 +1,238 @@
+﻿# Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU) One UI 9.0 (Release v1.0) CLI EDL Installer
+# 일반 사용자는 같은 폴더의 TB710FU_OneUI9_Tool.exe(그래픽 도구)를 권장합니다.
+# PowerShell 명령줄 설치를 선호하는 사용자를 위한 예비 설치 스크립트입니다.
+#
+# 사용법 (PowerShell):
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -CheckOnly                      # 사전 안전 검사만 수행 (기기 변경 없음)
+#   powershell -ExecutionPolicy Bypass -File install.ps1                                 # PRC + 순정(비루팅) + 첫 부팅 자동 초기화 (기본값)
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -NoWipe                         # 기존 One UI 9에서 데이터 유지 업그레이드
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -RootMode KSU                   # KernelSU Next v3.4.2 루팅 포함 설치
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Region ROW                     # 글로벌 정발판(ROW) 하드웨어
+#
+param(
+    [string]$Port,
+    [switch]$NoWipe,
+    [switch]$CheckOnly,
+    [ValidateSet('PRC', 'ROW')][string]$Region = 'PRC',
+    [ValidateSet('NoRoot', 'KSU')][string]$RootMode = 'NoRoot'
+)
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$images = Join-Path $here 'images'
+$work = Join-Path $here 'work'
+New-Item -ItemType Directory -Force $work | Out-Null
+
+function Say($m) { Write-Host $m }
+function Fail($m) { Write-Host "중단: $m" -ForegroundColor Red; exit 1 }
+
+# ---- 1. EDL 도구 확인 ----
+$edl = Join-Path $here 'tools\edl'
+$fh = "$edl\fh_loader.exe"; $sahara = "$edl\QSaharaServer.exe"; $loader = "$edl\xbl_s_devprg_ns.melf"
+if (-not ((Test-Path $fh) -and (Test-Path $sahara) -and (Test-Path $loader))) {
+    Fail "tools\edl 폴더에 EDL 도구가 없습니다."
+}
+$Region = $Region.ToUpper()
+Say "=== TB710FU One UI 9.0 (Release v1.0) CLI 설치 프로그램 (지역: $Region / 루팅: $RootMode) ==="
+
+# ---- 2. 부팅 변형(NoRoot / KSU) 준비 및 이미지 무결성 검사 (SHA256) ----
+Say "이미지 파일 무결성 확인 중 (1~2분 걸립니다)..."
+$sums = @{}
+foreach ($line in Get-Content (Join-Path $here 'SHA256SUMS.txt')) {
+    if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+        $sums[$Matches[2].Trim().Replace('\', '/')] = $Matches[1].ToUpper()
+    }
+}
+
+$bootFolder = if ($RootMode -eq 'KSU') { 'images_ksu' } else { 'images_noroot' }
+$bootVariantDir = Join-Path $here $bootFolder
+if (-not (Test-Path $bootVariantDir)) { Fail "$bootFolder 폴더가 없습니다. 패키지를 확인해 주세요." }
+foreach ($bf in 'init_boot_a.img', 'vbmeta_a.img', 'vbmeta_a-prc.img') {
+    $src = Join-Path $bootVariantDir $bf
+    if (-not (Test-Path $src)) { Fail "부팅 파일 없음: $bootFolder\$bf" }
+    Copy-Item $src (Join-Path $images $bf) -Force
+    $k = "$bootFolder/$bf"
+    if ($sums.ContainsKey($k)) { $sums[$bf] = $sums[$k] }
+}
+Say "부팅 모드 적용됨: $RootMode ($bootFolder)"
+
+foreach ($t in 'fh_loader.exe', 'QSaharaServer.exe', 'xbl_s_devprg_ns.melf') {
+    if ((Get-FileHash "$edl\$t" -Algorithm SHA256).Hash -ne $sums["tools/edl/$t"]) { Fail "EDL 도구 손상: tools\edl\$t" }
+}
+$planFile = Join-Path $here 'rawprogram-tb710-oneui9.xml'
+[xml]$plan = Get-Content $planFile
+if ($Region -eq 'PRC') {
+    $swap = @{ 'vendor_boot_a.img' = 'vendor_boot_a-prc.img'; 'vbmeta_a.img' = 'vbmeta_a-prc.img' }
+    $n = 0
+    foreach ($item in $plan.data.program) { if ($swap.ContainsKey($item.filename)) { $item.filename = $swap[$item.filename]; $n++ } }
+    if ($n -ne 2) { Fail "rawprogram-tb710-oneui9.xml 에서 PRC 부팅 파일 치환에 실패했습니다." }
+    $planFile = Join-Path $work "rawprogram-prc-$($RootMode.ToLower()).xml"
+    [IO.File]::WriteAllText($planFile, (($plan.OuterXml -replace '><', ">`n<") + "`n"), (New-Object Text.UTF8Encoding $false))
+    Say "내수판 하드웨어(PRC)용 vendor_boot_a-prc.img / vbmeta_a-prc.img 적용됨."
+}
+foreach ($item in $plan.data.program) {
+    $f = Join-Path $images $item.filename
+    if (-not (Test-Path $f)) { Fail "파일 없음: $($item.filename)" }
+    $len = (Get-Item $f).Length
+    if ($len -ne [int64]$item.num_partition_sectors * 4096) { Fail "크기 불일치: $($item.filename)" }
+    $h = (Get-FileHash $f -Algorithm SHA256).Hash
+    if ($h -ne $sums[$item.filename]) { Fail "파일 손상(SHA256 불일치): $($item.filename)" }
+    Say ("  OK  {0}" -f $item.filename)
+}
+
+# ---- 3. 9008 (EDL) 기기 연결 ----
+function Install-EdlDriver {
+    $inf = Join-Path $here 'tools\driver\Lenovo_ser.inf'
+    if (-not (Test-Path $inf)) { Fail "9008 드라이버가 없습니다. tools\driver 폴더를 확인하세요." }
+    Say "Qualcomm 9008 USB 드라이버를 설치합니다 (관리자 권한 창이 뜨면 '예')..."
+    $p = Start-Process pnputil.exe -ArgumentList "/add-driver `"$inf`" /install" -Verb RunAs -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { Fail "드라이버 설치 실패 (pnputil $($p.ExitCode))." }
+    Say "드라이버 설치 완료."
+}
+if (-not $Port) {
+    Say "태블릿을 9008(EDL) 모드로 연결하세요. 기다리는 중..."
+    $driverTried = $false
+    for ($k = 0; $k -lt 300 -and -not $Port; $k++) {
+        $all = Get-CimInstance Win32_PnPEntity | Where-Object { $_.DeviceID -match 'VID_05C6&PID_9008' }
+        $d = $all | Where-Object { $_.Name -match '\((COM\d+)\)' }
+        if ($d) { $Port = [regex]::Match(@($d)[0].Name, 'COM\d+').Value; break }
+        if ($all -and -not $driverTried) { $driverTried = $true; Install-EdlDriver; continue }
+        Start-Sleep 2
+    }
+    if (-not $Port) { Fail "9008 장치가 COM 포트로 인식되지 않았습니다. 케이블과 USB 포트를 확인하세요." }
+}
+$ComPort = "\\.\$Port"
+Say "연결 포트: $Port"
+Set-Location $images
+$s = & $sahara -p $ComPort -s "13:$loader" 2>&1 | Out-String
+if ($s -notmatch 'Sahara protocol completed') {
+    $nop = Join-Path $work 'ping.xml'
+    [IO.File]::WriteAllText($nop, "<?xml version=`"1.0`" ?>`n<data>`n  <getsha256digest SECTOR_SIZE_IN_BYTES=`"4096`" num_partition_sectors=`"1`" physical_partition_number=`"0`" start_sector=`"9096`" />`n</data>`n", (New-Object Text.UTF8Encoding $false))
+    $o = & $fh "--port=$ComPort" "--sendxml=$nop" "--search_path=$images" '--memoryname=ufs' '--noprompt' '--zlpawarehost=1' 2>&1 | Out-String
+    if ($o -notmatch 'All Finished Successfully') { Fail "Sahara(로더 전송) 실패. 태블릿 전원을 완전히 끄고 다시 9008로 진입하세요." }
+    Say "로더가 이미 실행 중입니다. 계속합니다."
+}
+
+function Send-Xml([string]$xml, [switch]$Read) {
+    $a = @("--port=$ComPort", "--sendxml=$xml", "--search_path=$images", '--memoryname=ufs', '--noprompt', '--zlpawarehost=1')
+    if ($Read) { $a += '--convertprogram2read' }
+    $out = & $fh @a 2>&1 | Out-String
+    if ($out -notmatch 'All Finished Successfully') { $out | Set-Content (Join-Path $work 'last-error.txt'); Fail "fh_loader 실패 ($xml). work\last-error.txt 참고." }
+    return $out
+}
+function New-Xml([string]$name, [string[]]$lines) {
+    $x = "<?xml version=`"1.0`" ?>`n<data>`n" + ($lines -join "`n") + "`n</data>`n"
+    [IO.File]::WriteAllText((Join-Path $work $name), $x, (New-Object Text.UTF8Encoding $false))
+    return (Join-Path $work $name)
+}
+
+# ---- 4. 기기 파티션 표 · 활성 슬롯 · 롤백 인덱스 · pvmfw 사전 안전 검사 ----
+Remove-Item (Join-Path $images 'gpt-lun0.bin'), (Join-Path $images 'gpt-lun4.bin'), (Join-Path $images 'dev-vbmeta-sys.bin') -ErrorAction SilentlyContinue
+$x = New-Xml 'read-check.xml' @(
+    '  <read SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="gpt-lun0.bin" num_partition_sectors="8" physical_partition_number="0" start_sector="0" />',
+    '  <read SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="gpt-lun4.bin" num_partition_sectors="8" physical_partition_number="4" start_sector="0" />',
+    '  <read SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="dev-vbmeta-sys.bin" num_partition_sectors="1" physical_partition_number="0" start_sector="4990344" />')
+Send-Xml $x -Read | Out-Null
+
+function Get-Gpt([string]$file) {
+    $b = [IO.File]::ReadAllBytes($file)
+    if ([Text.Encoding]::ASCII.GetString($b, 4096, 8) -ne 'EFI PART') { Fail "파티션 표를 읽지 못했습니다: $file" }
+    $entLba = [BitConverter]::ToInt64($b, 4096 + 72); $n = [BitConverter]::ToUInt32($b, 4096 + 80); $sz = [BitConverter]::ToUInt32($b, 4096 + 84)
+    $t = @{}
+    for ($i = 0; $i -lt $n; $i++) {
+        $o = [int]($entLba * 4096 + $i * $sz)
+        if ($o + 128 -gt $b.Length) { break }
+        $first = [BitConverter]::ToInt64($b, $o + 32); if ($first -eq 0) { continue }
+        $name = [Text.Encoding]::Unicode.GetString($b, $o + 56, 72).TrimEnd([char]0)
+        $t[$name] = [pscustomobject]@{ First = $first; Last = [BitConverter]::ToInt64($b, $o + 40); Attr = [BitConverter]::ToUInt64($b, $o + 48) }
+    }
+    return $t
+}
+function Get-AvbRollbackIndex([string]$file) {
+    $b = [IO.File]::ReadAllBytes($file)
+    if ($b.Length -lt 128 -or [Text.Encoding]::ASCII.GetString($b, 0, 4) -ne 'AVB0') { return -1 }
+    $slice = $b[112..119]; [Array]::Reverse($slice)
+    return [BitConverter]::ToUInt64($slice, 0)
+}
+
+$g0 = Get-Gpt (Join-Path $images 'gpt-lun0.bin'); $g4 = Get-Gpt (Join-Path $images 'gpt-lun4.bin')
+$devRI = Get-AvbRollbackIndex (Join-Path $images 'dev-vbmeta-sys.bin')
+$romRI = Get-AvbRollbackIndex (Join-Path $images 'vbmeta_system_a.img')
+Remove-Item (Join-Path $images 'gpt-lun0.bin'), (Join-Path $images 'gpt-lun4.bin'), (Join-Path $images 'dev-vbmeta-sys.bin') -ErrorAction SilentlyContinue
+
+$expect = @(
+    @(0, 'super', 9608, 4990343), @(0, 'misc', 9096, 9351), @(0, 'vbmeta_system_a', 4990344, 4990359),
+    @(4, 'boot_a', 112006, 136581), @(4, 'vbmeta_a', 136634, 136649), @(4, 'dtbo_a', 136650, 142793),
+    @(4, 'vendor_boot_a', 281670, 306245), @(4, 'recovery_a', 313990, 339589), @(4, 'init_boot_a', 340102, 342149))
+foreach ($e in $expect) {
+    $t = if ($e[0] -eq 0) { $g0 } else { $g4 }
+    $r = $t[$e[1]]
+    if (-not $r) { Fail "파티션 $($e[1]) 이(가) 없습니다. TB710FU가 아닙니다." }
+    if ($r.First -ne $e[2] -or $r.Last -ne $e[3]) { Fail "파티션 $($e[1]) 위치 불일치($($r.First)-$($r.Last)). 설치를 중단합니다." }
+}
+$aAct = ($g4['boot_a'].Attr -shr 50) -band 1; $bAct = if ($g4['boot_b']) { ($g4['boot_b'].Attr -shr 50) -band 1 } else { 0 }
+Say "슬롯 상태: A active=$aAct, B active=$bAct"
+if ($aAct -ne 1 -or $bAct -eq 1) { Fail "현재 B 슬롯이 활성입니다. A 슬롯 상태에서만 설치해야 합니다." }
+Say "보안 버전(롤백 인덱스): 기기=$devRI / 이번 롬=$romRI"
+if ($devRI -gt $romRI) {
+    Fail "기기의 롤백 인덱스($devRI)가 이번 롬($romRI)보다 높습니다! 안전을 위해 설치를 중단합니다."
+}
+if ($g4['pvmfw_a']) {
+    $pf = $g4['pvmfw_a']
+    $pfSectors = $pf.Last - $pf.First + 1
+    Remove-Item (Join-Path $images 'dev-pvmfw.bin') -ErrorAction SilentlyContinue
+    $px = New-Xml 'read-pvmfw.xml' @("  <read SECTOR_SIZE_IN_BYTES=`"4096`" file_sector_offset=`"0`" filename=`"dev-pvmfw.bin`" num_partition_sectors=`"$pfSectors`" physical_partition_number=`"4`" start_sector=`"$($pf.First)`" />")
+    Send-Xml $px -Read | Out-Null
+    $pfBytes = [IO.File]::ReadAllBytes((Join-Path $images 'dev-pvmfw.bin'))
+    $pfHex = [BitConverter]::ToString($pfBytes).Replace('-', '').ToLower()
+    $expectPvmfw = '5ffd1da05a22aa1b30179101fcaef23ad24df3e79f0407026a67ad809a445353'
+    if ($pfHex.Contains($expectPvmfw)) {
+        Say "[OK] pvmfw_a 해시 일치 확인 (corrupt 위험 없음)."
+        Remove-Item (Join-Path $images 'dev-pvmfw.bin') -ErrorAction SilentlyContinue
+    } else {
+        Copy-Item (Join-Path $images 'dev-pvmfw.bin') (Join-Path $work 'dev-pvmfw.bin') -Force
+        Remove-Item (Join-Path $images 'dev-pvmfw.bin') -ErrorAction SilentlyContinue
+        Fail "기기의 pvmfw_a 해시가 ZUI 17.5.04.025 기준값과 다릅니다! (work\dev-pvmfw.bin에 백업됨)"
+    }
+}
+Say "[OK] 기기 검증 완료 (TB710FU, A 슬롯, 롤백·pvmfw 안전, 지역=$Region, 루팅=$RootMode)."
+if ($CheckOnly) { Say "사전 검사(-CheckOnly)만 완료했습니다. 기기에 아무것도 쓰지 않았습니다."; exit 0 }
+
+# ---- 5. 이미지 기록 ----
+Say "태블릿에 이미지 기록 중 (약 8~10분 소요, 절대 케이블을 뽑지 마세요)..."
+Send-Xml $planFile | Out-Null
+
+# ---- 6. 기록 검증 (SHA256) ----
+Say "기록된 내용 재검사 중..."
+$lines = foreach ($item in $plan.data.program) {
+    "  <getsha256digest SECTOR_SIZE_IN_BYTES=`"4096`" num_partition_sectors=`"$($item.num_partition_sectors)`" physical_partition_number=`"$($item.physical_partition_number)`" start_sector=`"$($item.start_sector)`" />"
+}
+$out = Send-Xml (New-Xml 'verify.xml' $lines)
+$got = [regex]::Matches($out, "Digest ([0-9A-Fa-f]{64})") | ForEach-Object { $_.Groups[1].Value.ToUpper() }
+$i = 0; $bad = 0
+foreach ($item in $plan.data.program) {
+    $ok = $got[$i] -eq $sums[$item.filename]
+    if (-not $ok) { $bad++ }
+    Say ("  {0}  {1}" -f $(if ($ok) { 'OK ' } else { 'BAD' }), $item.filename); $i++
+}
+if ($bad -or $got.Count -ne $plan.data.program.Count) { Fail "기록 검증 실패 $bad 개. 다시 실행하거나 레노버 RSA로 복구하세요." }
+
+# ---- 7. 첫 부팅 자동 초기화 예약 ----
+if (-not $NoWipe) {
+    Remove-Item (Join-Path $images 'misc0.bin') -ErrorAction SilentlyContinue
+    $x = New-Xml 'read-misc.xml' @('  <read SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="misc0.bin" num_partition_sectors="1" physical_partition_number="0" start_sector="9096" />')
+    Send-Xml $x -Read | Out-Null
+    $m = [IO.File]::ReadAllBytes((Join-Path $images 'misc0.bin'))
+    for ($j = 0; $j -lt 2048; $j++) { $m[$j] = 0 }
+    $cmd = [Text.Encoding]::ASCII.GetBytes('boot-recovery'); [Array]::Copy($cmd, 0, $m, 0, $cmd.Length)
+    $rec = [Text.Encoding]::ASCII.GetBytes("recovery`n--wipe_data`n--reason=TB710FU_OneUI9_Release_v1.0`n"); [Array]::Copy($rec, 0, $m, 64, $rec.Length)
+    [IO.File]::WriteAllBytes((Join-Path $images 'misc-wipe.bin'), $m)
+    $x = New-Xml 'write-misc.xml' @('  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="1" physical_partition_number="0" start_sector="9096" file_sector_offset="0" filename="misc-wipe.bin" sparse="false" />')
+    Send-Xml $x | Out-Null
+    Remove-Item (Join-Path $images 'misc0.bin'), (Join-Path $images 'misc-wipe.bin') -ErrorAction SilentlyContinue
+    Say "첫 부팅 때 자동 초기화가 진행됩니다."
+}
+
+# ---- 8. 재부팅 ----
+$x = New-Xml 'reset.xml' @('  <power value="reset" />')
+Send-Xml $x | Out-Null
+Say "설치 완료! 태블릿이 자동으로 재부팅됩니다. 첫 부팅은 약 3~5분 정도 걸릴 수 있습니다."
