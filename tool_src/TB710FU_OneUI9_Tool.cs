@@ -1,6 +1,7 @@
-// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.3)
+// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.4)
 // Target: Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU, PRC & ROW)
-// v1.3: Release v1.1 support + Step 4 granular live logs, EDL read timeout guard & TopMost confirm dialogs
+// v1.4: Release v1.2 support + Skip 15-image SHA-256 in pre-check mode (prevents 9008 Sahara timeout),
+//       pre-connected 9008 timing warning & clearer Sahara recovery guidance
 // Built with native Windows .NET Framework 4.x WinForms (zero external runtime dependencies)
 // License: MIT (Open-source, readable single-file source included in release)
 
@@ -507,7 +508,7 @@ namespace TB710FUOneUI9Tool
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             _romDir = DetectRomDirectory(_baseDir);
 
-            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.3";
+            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.4";
             Size = new Size(980, 760);
             MinimumSize = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -1607,11 +1608,9 @@ namespace TB710FUOneUI9Tool
             return items;
         }
 
-        private void VerifyAllFiles(List<ProgramItem> items, Dictionary<string, string> sums, CancellationToken ct, int basePct, int spanPct)
+        private void VerifyEdlToolsOnly(Dictionary<string, string> sums, CancellationToken ct)
         {
             string edlDir = Path.Combine(_romDir, "tools", "edl");
-            string imagesDir = Path.Combine(_romDir, "images");
-
             foreach (var tool in new[] { "fh_loader.exe", "QSaharaServer.exe", "xbl_s_devprg_ns.melf" })
             {
                 string p = Path.Combine(edlDir, tool);
@@ -1621,6 +1620,12 @@ namespace TB710FUOneUI9Tool
                     throw new Exception("EDL 도구 손상(SHA-256 불일치): tools\\edl\\" + tool);
             }
             AppendLog("  OK  EDL 도구 3종 무결성 통과");
+        }
+
+        private void VerifyAllFiles(List<ProgramItem> items, Dictionary<string, string> sums, CancellationToken ct, int basePct, int spanPct)
+        {
+            string imagesDir = Path.Combine(_romDir, "images");
+            VerifyEdlToolsOnly(sums, ct);
 
             for (int i = 0; i < items.Count; i++)
             {
@@ -1721,9 +1726,37 @@ namespace TB710FUOneUI9Tool
             string planXml;
             var items = PrepareBootVariantAndPlan(region, useKsu, sums, out planXml, ct);
 
-            // 1. SHA-256 verification
-            AppendLog("1단계: 이미지 및 EDL 도구 무결성 검사 (1~2분 소요)...");
-            VerifyAllFiles(items, sums, ct, 0, checkOnly ? 55 : 25);
+            // 1. SHA-256 verification (v1.4: skip 15-image hash in checkOnly mode to prevent 9008 Sahara timeout!)
+            if (checkOnly)
+            {
+                AppendLog("1단계: 사전 안전 검사 모드 — EDL 도구 3종만 빠르게 확인합니다 (9008 대기 시간 초과 방지).");
+                SetStatus("1단계: EDL 도구 확인 중...", 15);
+                VerifyEdlToolsOnly(sums, ct);
+            }
+            else
+            {
+                bool preRaw9008;
+                string prePort = FindEdlComPort(out preRaw9008);
+                if (prePort != null || preRaw9008)
+                {
+                    string timingWarn =
+                        "현재 태블릿이 이미 9008(EDL) 모드로 연결되어 있습니다.\n\n" +
+                        "1단계(롬 파일 무결성 검사)는 약 1~2분이 걸리므로, 미리 9008 상태로 연결해 두면 " +
+                        "검사 도중 태블릿의 9008 대기 시간이 만료되어 3단계(Sahara) 오류가 발생할 수 있습니다.\n\n" +
+                        "[가장 안정적인 순서]\n" +
+                        "1) 지금 '예'를 눌러 1단계 파일 검사를 먼저 시작하세요.\n" +
+                        "2) '2단계: 9008 기기 연결 확인 중' 문구가 뜰 때 케이블을 잠깐 뺐다가 9008 모드로 다시 연결하세요.\n\n" +
+                        "이대로 계속 진행할까요?";
+                    if (ShowMsg(timingWarn, "9008 연결 순서 안내 (v1.4)", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                        return;
+                }
+                else
+                {
+                    AppendLog("안내: 1단계 파일 검사(1~2분)가 끝난 뒤 '2단계' 문구가 나올 때 9008 모드로 연결해 주세요.");
+                }
+                AppendLog("1단계: 이미지 및 EDL 도구 무결성 검사 (1~2분 소요)...");
+                VerifyAllFiles(items, sums, ct, 0, 25);
+            }
 
             // 2. Wait for 9008 EDL COM port
             AppendLog("2단계: 9008(EDL) 기기 연결 확인 중...");
@@ -1760,7 +1793,16 @@ namespace TB710FUOneUI9Tool
                 AppendLog("  Sahara 초기 응답 없음 — 이미 로더가 실행 중인지 확인(ping) 중...");
                 string pingXml = WriteEdlXml(workDir, "ping.xml", "  <getsha256digest SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"9096\" />");
                 try { SendEdlXml(fh, comArg, imagesDir, workDir, pingXml, ct, false, null, 45000); AppendLog("로더가 이미 실행 중입니다. 계속 진행합니다."); }
-                catch { throw new Exception("Sahara(로더 전송) 실패.\n태블릿 전원을 완전히 끄고 다시 9008 모드로 진입한 뒤 시도해 주세요."); }
+                catch
+                {
+                    throw new Exception(
+                        "Sahara(로더 전송) 실패.\n\n" +
+                        "[가장 흔한 원인]\n" +
+                        "• 1단계 파일 검사(1~2분) 전부터 태블릿을 9008 모드로 미리 연결해 두어 대기 시간이 만료된 경우\n\n" +
+                        "[해결 방법]\n" +
+                        "1) 케이블을 분리하고 태블릿 전원 버튼을 15초 이상 꾹 눌러 완전히 끄세요.\n" +
+                        "2) 도구에서 [설치 시작]을 먼저 누른 뒤, '2단계: 9008 기기 연결 확인 중' 문구가 뜰 때 9008 모드로 새로 진입해 케이블을 연결해 주세요.");
+                }
             }
             else
             {
@@ -1925,21 +1967,21 @@ namespace TB710FUOneUI9Tool
                 string sysDetail;
                 customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out sysDetail);
                 resignSummaryList.Add("vbmeta_system_a(" + sysDetail + ")");
-                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
+                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
             }
             if (needBootResign)
             {
                 string bootDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "boot_a.img"), null, targetBootRI, "boot", true, out bootDetail);
                 resignSummaryList.Add(bootDetail);
-                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
+                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
             }
             if (needRecResign)
             {
                 string recDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "recovery_a.img"), null, targetRecRI, "recovery", true, out recDetail);
                 resignSummaryList.Add(recDetail);
-                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
+                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
             }
 
             string resignSummary = string.Join(" / ", resignSummaryList.ToArray());
@@ -1956,7 +1998,7 @@ namespace TB710FUOneUI9Tool
                         "• boot_a         : 기기={4} / 기본={5}\n" +
                         "• recovery_a     : 기기={6} / 기본={7}\n" +
                         "• pvmfw_a        : {8}\n\n" +
-                        "도구 v1.3 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
+                        "도구 v1.4 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
                         "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다! (추가 롤백 증가 없음)",
                         devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI,
                         pvmfwMatches025 ? "기존 025 일치" : "기기 pvmfw 자동 맞춤 대상",
@@ -1966,7 +2008,7 @@ namespace TB710FUOneUI9Tool
                         "• vbmeta_a={0}, vbmeta_system_a={1}, boot_a={2}, recovery_a={3}, pvmfw_a=일치\n\n" +
                         "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.",
                         devMainRI, devSysRI, devBootRI, devRecRI);
-                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.3)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.4)", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -1986,7 +2028,7 @@ namespace TB710FUOneUI9Tool
                     "본인 기기 숫자에 딱 맞춘 서명 파일로 자동 교체하여 설치할까요?\n" +
                     "(기기의 롤백 인덱스를 추가로 올리지 않으며, 원본 롬 파일은 건드리지 않습니다.)",
                     devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI, resignSummary);
-                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.3)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.4)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
                     AppendLog("[중단] 사용자가 자동 맞춤 서명 설치를 취소했습니다.");
                     return;
@@ -2090,7 +2132,7 @@ namespace TB710FUOneUI9Tool
                 Array.Clear(m, 0, Math.Min(2048, m.Length));
                 byte[] cmd = Encoding.ASCII.GetBytes("boot-recovery");
                 Array.Copy(cmd, 0, m, 0, cmd.Length);
-                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v1.1\n");
+                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v1.2\n");
                 Array.Copy(rec, 0, m, 64, rec.Length);
                 File.WriteAllBytes(miscW, m);
                 SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "write-misc.xml", "  <program SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"9096\" file_sector_offset=\"0\" filename=\"misc-wipe.bin\" sparse=\"false\" />"), ct);
