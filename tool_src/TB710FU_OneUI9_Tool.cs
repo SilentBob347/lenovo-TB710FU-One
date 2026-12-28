@@ -1,6 +1,6 @@
-// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.2)
+// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.3)
 // Target: Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU, PRC & ROW)
-// v1.2: Automatic vbmeta_system_a, boot_a, recovery_a rollback index & pvmfw_a matching (zero extra rollback bump)
+// v1.3: Release v1.1 support + Step 4 granular live logs, EDL read timeout guard & TopMost confirm dialogs
 // Built with native Windows .NET Framework 4.x WinForms (zero external runtime dependencies)
 // License: MIT (Open-source, readable single-file source included in release)
 
@@ -507,7 +507,7 @@ namespace TB710FUOneUI9Tool
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             _romDir = DetectRomDirectory(_baseDir);
 
-            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.2";
+            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.3";
             Size = new Size(980, 760);
             MinimumSize = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -833,9 +833,9 @@ namespace TB710FUOneUI9Tool
             var lblInfo = new Label
             {
                 Text =
-                    "• 삼성 돌비 애트모스 (4스피커 자동 회전 포함)  • 삼성 갤러리 AI (지우개/편집)  • 삼성 세컨드 스크린 (PC 무선 확장 모니터 + 터치/펜)\r\n" +
-                    "• 레노버 펜 (AP602U/AP501U 커서·필기·버튼)  • 삼성 보안 폴더 (KnoxCore)  • RAM Plus(6GB) · 배터리 수명/우회 충전 · DeX 터치패드\r\n" +
-                    "• 안전장치 v1.2: SHA-256 검증 → 기기/A슬롯/4종 롤백/pvmfw 검사(높은 vbmeta_system·boot·recovery 롤백 및 pvmfw 자동 맞춤 서명 지원!) → 15파티션 기록·재검사!",
+                    "• 삼성 돌비 애트모스 · 갤러리 AI · 세컨드 스크린 · 화면모드/색온도 · 카메라 동영상 · 북커버 자동 켜짐/꺼짐 · 테마파크 완비\r\n" +
+                    "• 레노버 펜(AP602U/AP501U 지우개 포함) · 게임부스터(PD 충전 일시정지 + 실시간 FPS/CPU/GPU) · GPUWatch · RAM/성능 최적화\r\n" +
+                    "• 안전장치 v1.3: SHA-256 검증 → 단계별 실시간 로그·타임아웃 보호 → 4종 롤백/pvmfw 자동 맞춤 서명 → 15파티션 기록·재검사!",
                 Location = new Point(18, 30),
                 Size = new Size(884, 68),
                 Font = new Font("Malgun Gothic", 8.9f),
@@ -1005,8 +1005,25 @@ namespace TB710FUOneUI9Tool
 
         private DialogResult ShowMsg(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
         {
-            if (InvokeRequired) return (DialogResult)Invoke((Func<DialogResult>)(() => MessageBox.Show(this, text, caption, buttons, icon)));
-            return MessageBox.Show(this, text, caption, buttons, icon);
+            Func<DialogResult> showTop = () =>
+            {
+                bool prevTop = this.TopMost;
+                try
+                {
+                    if (this.WindowState == FormWindowState.Minimized)
+                        this.WindowState = FormWindowState.Normal;
+                    this.TopMost = true;
+                    this.BringToFront();
+                    this.Activate();
+                    return MessageBox.Show(this, text, caption, buttons, icon);
+                }
+                finally
+                {
+                    this.TopMost = prevTop;
+                }
+            };
+            if (InvokeRequired) return (DialogResult)Invoke(showTop);
+            return showTop();
         }
 
         private void AppendLog(string msg)
@@ -1105,7 +1122,7 @@ namespace TB710FUOneUI9Tool
             return "adb.exe";
         }
 
-        private Tuple<int, string> RunProcess(string exe, string args, string workDir, CancellationToken ct, Action<string> onLine = null)
+        private Tuple<int, string> RunProcess(string exe, string args, string workDir, CancellationToken ct, Action<string> onLine = null, int timeoutMs = 0)
         {
             var psi = new ProcessStartInfo
             {
@@ -1146,6 +1163,7 @@ namespace TB710FUOneUI9Tool
                         if (onLine != null) onLine(e.Data);
                     }
                 };
+                var sw = Stopwatch.StartNew();
                 proc.Start();
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
@@ -1155,6 +1173,14 @@ namespace TB710FUOneUI9Tool
                     {
                         try { proc.Kill(); } catch { }
                         ct.ThrowIfCancellationRequested();
+                    }
+                    if (timeoutMs > 0 && sw.ElapsedMilliseconds > timeoutMs)
+                    {
+                        try { proc.Kill(); } catch { }
+                        throw new Exception(string.Format(
+                            "장치 응답 시간 초과({0}초, {1}).\n" +
+                            "USB 케이블을 다른 포트(본체 뒷면 USB 3.0 권장)에 다시 꽂고, 태블릿 전원을 완전히 끈 뒤 9008 모드로 다시 진입해 시도해 주세요.",
+                            timeoutMs / 1000, Path.GetFileName(exe)));
                     }
                 }
                 proc.WaitForExit();
@@ -1727,11 +1753,13 @@ namespace TB710FUOneUI9Tool
 
             // 3. Sahara firehose loader
             SetStatus("3단계: Firehose 로더 전송 중...", checkOnly ? 70 : 32);
-            var sr = RunProcess(sahara, string.Format("-p {0} -s \"13:{1}\"", comArg, loader), imagesDir, ct);
+            AppendLog("3단계: Firehose 로더 전송 시도 중...");
+            var sr = RunProcess(sahara, string.Format("-p {0} -s \"13:{1}\"", comArg, loader), imagesDir, ct, null, 60000);
             if (!sr.Item2.Contains("Sahara protocol completed"))
             {
+                AppendLog("  Sahara 초기 응답 없음 — 이미 로더가 실행 중인지 확인(ping) 중...");
                 string pingXml = WriteEdlXml(workDir, "ping.xml", "  <getsha256digest SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"9096\" />");
-                try { SendEdlXml(fh, comArg, imagesDir, workDir, pingXml, ct); AppendLog("로더가 이미 실행 중입니다. 계속 진행합니다."); }
+                try { SendEdlXml(fh, comArg, imagesDir, workDir, pingXml, ct, false, null, 45000); AppendLog("로더가 이미 실행 중입니다. 계속 진행합니다."); }
                 catch { throw new Exception("Sahara(로더 전송) 실패.\n태블릿 전원을 완전히 끄고 다시 9008 모드로 진입한 뒤 시도해 주세요."); }
             }
             else
@@ -1739,8 +1767,9 @@ namespace TB710FUOneUI9Tool
                 AppendLog("Sahara 로더 전송 완료.");
             }
 
-            // 4. GPT, Slot A, 4-partition Rollback Indices, pvmfw_a safety check + Auto-match vbmeta_system/boot/recovery (v1.2)
-            SetStatus("4단계: 기기 파티션 표 · A슬롯 · 4종 롤백 · pvmfw 안전 검사 중...", checkOnly ? 85 : 38);
+            // 4. GPT, Slot A, 4-partition Rollback Indices, pvmfw_a safety check + Auto-match vbmeta_system/boot/recovery (v1.3)
+            SetStatus("4단계 (1/5): 파티션 표(GPT) 및 vbmeta 읽기 중...", checkOnly ? 75 : 35);
+            AppendLog("4단계 (1/5): 기기 GPT 파티션 표 및 vbmeta 헤더 읽는 중...");
             string gpt0Path = Path.Combine(imagesDir, "gpt-lun0.bin");
             string gpt4Path = Path.Combine(imagesDir, "gpt-lun4.bin");
             string devVbSysPath = Path.Combine(imagesDir, "dev-vbmeta-sys.bin");
@@ -1765,7 +1794,8 @@ namespace TB710FUOneUI9Tool
                 "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-vbmeta-main.bin\" num_partition_sectors=\"16\" physical_partition_number=\"4\" start_sector=\"136634\" />",
                 "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-boot-tail.bin\" num_partition_sectors=\"1\" physical_partition_number=\"4\" start_sector=\"136581\" />",
                 "  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-rec-tail.bin\" num_partition_sectors=\"1\" physical_partition_number=\"4\" start_sector=\"339589\" />");
-            SendEdlXml(fh, comArg, imagesDir, workDir, readChk, ct, true);
+            SendEdlXml(fh, comArg, imagesDir, workDir, readChk, ct, true, null, 90000);
+            AppendLog("  OK  GPT 및 vbmeta 헤더 읽기 완료.");
 
             var g0 = ParseGpt(gpt0Path);
             var g4 = ParseGpt(gpt4Path);
@@ -1782,6 +1812,8 @@ namespace TB710FUOneUI9Tool
             ulong romRecRI = 1UL;
 
             // Also inspect device boot_a & recovery_a AVB rollback index if AVBf footer exists
+            SetStatus("4단계 (2/5): boot_a · recovery_a 롤백 인덱스 확인 중...", checkOnly ? 79 : 37);
+            AppendLog("4단계 (2/5): boot_a / recovery_a AVB 롤백 인덱스 확인 중...");
             ulong devBootRI = 0, devRecRI = 0;
             ulong bOrigSz, bVbOff, bVbSz, rOrigSz, rVbOff, rVbSz;
             var chainReads = new List<string>();
@@ -1793,15 +1825,18 @@ namespace TB710FUOneUI9Tool
                 chainReads.Add(string.Format("  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-rec-vb.bin\" num_partition_sectors=\"2\" physical_partition_number=\"4\" start_sector=\"{0}\" />", 313990L + (long)(rVbOff / 4096UL)));
             if (chainReads.Count > 0)
             {
-                SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "read-chain-ri.xml", chainReads.ToArray()), ct, true);
+                SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "read-chain-ri.xml", chainReads.ToArray()), ct, true, null, 90000);
                 if (hasBootFooter && File.Exists(devBootVbPath))
                     devBootRI = AvbResigner.ReadRollbackIndex(File.ReadAllBytes(devBootVbPath), (int)(bVbOff % 4096UL));
                 if (hasRecFooter && File.Exists(devRecVbPath))
                     devRecRI = AvbResigner.ReadRollbackIndex(File.ReadAllBytes(devRecVbPath), (int)(rVbOff % 4096UL));
             }
+            AppendLog("  OK  boot_a / recovery_a 롤백 읽기 완료.");
 
             foreach (var p in new[] { gpt0Path, gpt4Path, devVbSysPath, devVbMainPath, devBootTailPath, devRecTailPath, devBootVbPath, devRecVbPath })
                 if (File.Exists(p)) File.Delete(p);
+
+            SetStatus("4단계 (3/5): 기기 모델 · A슬롯 · 4종 롤백 검증 중...", checkOnly ? 83 : 39);
 
             var expected = new[]
             {
@@ -1848,11 +1883,13 @@ namespace TB710FUOneUI9Tool
             bool pvmfwMatches025 = true;
             if (g4.ContainsKey("pvmfw_a"))
             {
+                SetStatus("4단계 (4/5): pvmfw_a 읽기 및 해시 대조 중...", checkOnly ? 88 : 40);
+                AppendLog("4단계 (4/5): 기기 pvmfw_a(1MB) 읽는 중...");
                 var pf = g4["pvmfw_a"];
                 long pfSectors = pf.Last - pf.First + 1;
                 string px = WriteEdlXml(workDir, "read-pvmfw.xml",
                     string.Format("  <read SECTOR_SIZE_IN_BYTES=\"4096\" file_sector_offset=\"0\" filename=\"dev-pvmfw.bin\" num_partition_sectors=\"{0}\" physical_partition_number=\"4\" start_sector=\"{1}\" />", pfSectors, pf.First));
-                SendEdlXml(fh, comArg, imagesDir, workDir, px, ct, true);
+                SendEdlXml(fh, comArg, imagesDir, workDir, px, ct, true, null, 90000);
                 pfBytes = File.ReadAllBytes(devPvmfwPath);
                 string pfHex = BitConverter.ToString(pfBytes).Replace("-", "").ToLowerInvariant();
                 pvmfwMatches025 = pfHex.Contains(ExpectedPvmfwHex);
@@ -1888,21 +1925,21 @@ namespace TB710FUOneUI9Tool
                 string sysDetail;
                 customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out sysDetail);
                 resignSummaryList.Add("vbmeta_system_a(" + sysDetail + ")");
-                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
+                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
             }
             if (needBootResign)
             {
                 string bootDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "boot_a.img"), null, targetBootRI, "boot", true, out bootDetail);
                 resignSummaryList.Add(bootDetail);
-                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
+                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
             }
             if (needRecResign)
             {
                 string recDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "recovery_a.img"), null, targetRecRI, "recovery", true, out recDetail);
                 resignSummaryList.Add(recDetail);
-                AppendLog("[OK] v1.2 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
+                AppendLog("[OK] v1.3 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
             }
 
             string resignSummary = string.Join(" / ", resignSummaryList.ToArray());
@@ -1919,7 +1956,7 @@ namespace TB710FUOneUI9Tool
                         "• boot_a         : 기기={4} / 기본={5}\n" +
                         "• recovery_a     : 기기={6} / 기본={7}\n" +
                         "• pvmfw_a        : {8}\n\n" +
-                        "도구 v1.2 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
+                        "도구 v1.3 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
                         "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다! (추가 롤백 증가 없음)",
                         devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI,
                         pvmfwMatches025 ? "기존 025 일치" : "기기 pvmfw 자동 맞춤 대상",
@@ -1929,7 +1966,7 @@ namespace TB710FUOneUI9Tool
                         "• vbmeta_a={0}, vbmeta_system_a={1}, boot_a={2}, recovery_a={3}, pvmfw_a=일치\n\n" +
                         "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.",
                         devMainRI, devSysRI, devBootRI, devRecRI);
-                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.2)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.3)", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -1937,6 +1974,8 @@ namespace TB710FUOneUI9Tool
             {
             if (needAnyResign)
             {
+                SetStatus("4단계 (5/5): 자동 맞춤 서명 확인 대기 중...", 42);
+                AppendLog("※ 자동 맞춤 서명 확인 창이 표시됩니다. 팝업에서 '예'를 눌러 계속 진행해 주세요...");
                 string askMsg = string.Format(
                     "기기의 보안 버전(롤백 인덱스) 또는 pvmfw가 기본값(025)과 다릅니다.\n\n" +
                     "• vbmeta_a       : 기기={0} (기준 {1})\n" +
@@ -1947,7 +1986,7 @@ namespace TB710FUOneUI9Tool
                     "본인 기기 숫자에 딱 맞춘 서명 파일로 자동 교체하여 설치할까요?\n" +
                     "(기기의 롤백 인덱스를 추가로 올리지 않으며, 원본 롬 파일은 건드리지 않습니다.)",
                     devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI, resignSummary);
-                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.2)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.3)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
                     AppendLog("[중단] 사용자가 자동 맞춤 서명 설치를 취소했습니다.");
                     return;
@@ -2051,7 +2090,7 @@ namespace TB710FUOneUI9Tool
                 Array.Clear(m, 0, Math.Min(2048, m.Length));
                 byte[] cmd = Encoding.ASCII.GetBytes("boot-recovery");
                 Array.Copy(cmd, 0, m, 0, cmd.Length);
-                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v1.0\n");
+                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v1.1\n");
                 Array.Copy(rec, 0, m, 64, rec.Length);
                 File.WriteAllBytes(miscW, m);
                 SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "write-misc.xml", "  <program SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"9096\" file_sector_offset=\"0\" filename=\"misc-wipe.bin\" sparse=\"false\" />"), ct);
@@ -2084,11 +2123,11 @@ namespace TB710FUOneUI9Tool
             return p;
         }
 
-        private string SendEdlXml(string fh, string comArg, string imagesDir, string workDir, string xmlPath, CancellationToken ct, bool readMode = false, Action<string> onLine = null)
+        private string SendEdlXml(string fh, string comArg, string imagesDir, string workDir, string xmlPath, CancellationToken ct, bool readMode = false, Action<string> onLine = null, int timeoutMs = 0)
         {
             string args = string.Format("--port={0} --sendxml=\"{1}\" --search_path=\"{2}\" --memoryname=ufs --noprompt --zlpawarehost=1{3}",
                 comArg, xmlPath, imagesDir, readMode ? " --convertprogram2read" : "");
-            var r = RunProcess(fh, args, imagesDir, ct, onLine);
+            var r = RunProcess(fh, args, imagesDir, ct, onLine, timeoutMs);
             if (!r.Item2.Contains("All Finished Successfully"))
             {
                 File.WriteAllText(Path.Combine(workDir, "last-error.txt"), r.Item2, Encoding.UTF8);
