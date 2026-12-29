@@ -1,4 +1,4 @@
-﻿# Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU) One UI 9.0 (Release v1.2) CLI EDL Installer
+﻿# Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU) One UI 9.0 (Release v1.3) CLI EDL Installer
 # 일반 사용자는 같은 폴더의 TB710FU_OneUI9_Tool.exe(그래픽 도구)를 권장합니다.
 # PowerShell 명령줄 설치를 선호하는 사용자를 위한 예비 설치 스크립트입니다.
 #
@@ -32,7 +32,7 @@ if (-not ((Test-Path $fh) -and (Test-Path $sahara) -and (Test-Path $loader))) {
     Fail "tools\edl 폴더에 EDL 도구가 없습니다."
 }
 $Region = $Region.ToUpper()
-Say "=== TB710FU One UI 9.0 (Release v1.2) CLI 설치 프로그램 (지역: $Region / 루팅: $RootMode) ==="
+Say "=== TB710FU One UI 9.0 (Release v1.3) CLI 설치 프로그램 (지역: $Region / 루팅: $RootMode) ==="
 
 # ---- 2. 부팅 변형(NoRoot / KSU) 준비 및 이미지 무결성 검사 (SHA256) ----
 Say "이미지 파일 무결성 확인 중 (1~2분 걸립니다)..."
@@ -224,7 +224,7 @@ if (-not $NoWipe) {
     $m = [IO.File]::ReadAllBytes((Join-Path $images 'misc0.bin'))
     for ($j = 0; $j -lt 2048; $j++) { $m[$j] = 0 }
     $cmd = [Text.Encoding]::ASCII.GetBytes('boot-recovery'); [Array]::Copy($cmd, 0, $m, 0, $cmd.Length)
-    $rec = [Text.Encoding]::ASCII.GetBytes("recovery`n--wipe_data`n--reason=TB710FU_OneUI9_Release_v1.2`n"); [Array]::Copy($rec, 0, $m, 64, $rec.Length)
+    $rec = [Text.Encoding]::ASCII.GetBytes("recovery`n--wipe_data`n--reason=TB710FU_OneUI9_Release_v1.3`n"); [Array]::Copy($rec, 0, $m, 64, $rec.Length)
     [IO.File]::WriteAllBytes((Join-Path $images 'misc-wipe.bin'), $m)
     $x = New-Xml 'write-misc.xml' @('  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="1" physical_partition_number="0" start_sector="9096" file_sector_offset="0" filename="misc-wipe.bin" sparse="false" />')
     Send-Xml $x | Out-Null
