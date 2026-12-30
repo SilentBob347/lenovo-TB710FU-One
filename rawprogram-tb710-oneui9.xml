@@ -1,18 +1,19 @@
 <?xml version="1.0" ?>
 <data>
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="256" physical_partition_number="0" start_sector="9608" file_sector_offset="0" filename="super_lpmetadata.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="385" physical_partition_number="0" start_sector="9864" file_sector_offset="0" filename="odm_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="401037" physical_partition_number="0" start_sector="10376" file_sector_offset="0" filename="product_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="1805524" physical_partition_number="0" start_sector="774536" file_sector_offset="0" filename="system_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="2976" physical_partition_number="0" start_sector="2657672" file_sector_offset="0" filename="system_dlkm_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="47661" physical_partition_number="0" start_sector="2660744" file_sector_offset="0" filename="system_ext_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="460255" physical_partition_number="0" start_sector="2818696" file_sector_offset="0" filename="vendor_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="25786" physical_partition_number="0" start_sector="3278984" file_sector_offset="0" filename="vendor_dlkm_a.img" sparse="false" />
-  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="1" physical_partition_number="0" start_sector="4990344" file_sector_offset="0" filename="vbmeta_system_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="430" physical_partition_number="0" start_sector="9864" file_sector_offset="0" filename="odm_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="402944" physical_partition_number="0" start_sector="10376" file_sector_offset="0" filename="product_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="1843200" physical_partition_number="0" start_sector="413320" file_sector_offset="0" filename="system_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="2982" physical_partition_number="0" start_sector="2256520" file_sector_offset="0" filename="system_dlkm_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="65536" physical_partition_number="0" start_sector="2259592" file_sector_offset="0" filename="system_ext_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="494253" physical_partition_number="0" start_sector="2325128" file_sector_offset="0" filename="vendor_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="25651" physical_partition_number="0" start_sector="2819464" file_sector_offset="0" filename="vendor_dlkm_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="16" physical_partition_number="0" start_sector="4990344" file_sector_offset="0" filename="vbmeta_system_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="24576" physical_partition_number="4" start_sector="112006" file_sector_offset="0" filename="boot_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="16" physical_partition_number="4" start_sector="136634" file_sector_offset="0" filename="vbmeta_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="6144" physical_partition_number="4" start_sector="136650" file_sector_offset="0" filename="dtbo_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="24576" physical_partition_number="4" start_sector="281670" file_sector_offset="0" filename="vendor_boot_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="25600" physical_partition_number="4" start_sector="313990" file_sector_offset="0" filename="recovery_a.img" sparse="false" />
   <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="2048" physical_partition_number="4" start_sector="340102" file_sector_offset="0" filename="init_boot_a.img" sparse="false" />
+  <program SECTOR_SIZE_IN_BYTES="4096" num_partition_sectors="256" physical_partition_number="4" start_sector="342166" file_sector_offset="0" filename="pvmfw_a.img" sparse="false" />
 </data>

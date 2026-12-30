@@ -1,5 +1,5 @@
 ===============================================================================
-  TB710FU One UI 9.0 Release v1.0 — 오픈소스 및 제3자 구성요소 고지서
+  TB710FU One UI 9.0 Release v2.0 — 오픈소스 및 제3자 구성요소 고지서
   (THIRD_PARTY_NOTICES.txt)
 ===============================================================================
 
@@ -7,7 +7,7 @@
 투명하게 안내합니다.
 
 -------------------------------------------------------------------------------
-1. TB710FU_OneUI9_Tool.exe (통합 설치 · 백업 · 복원 GUI 도구) & install.ps1
+1. TB710FU_OneUI9_Tool.exe (통합 설치 · 백업 · 복원 GUI 도구 v2.0) & install.ps1
 -------------------------------------------------------------------------------
 - 저작 및 배포: TB710FU One UI 9.0 포팅 프로젝트
 - 라이선스: MIT License
@@ -33,9 +33,10 @@
 -------------------------------------------------------------------------------
 4. 선택 루팅 구성요소 (images_ksu\ 및 optional_root\)
    ※ 순정(비루팅) 설치 시에는 사용되지 않으며, 사용자가 명시적으로 루팅 모드를
-      선택할 때만 적용됩니다.
+      선택할 때만 적용됩니다. (v2.0은 순정 비루팅 상태에서도 구글 기기 인증 및
+      Play Integrity 3/3 STRONG을 기본 통과하므로 일반 사용자는 불필요합니다.)
 -------------------------------------------------------------------------------
-1) KernelSU Next (v3.4.2)
+1) KernelSU Next (v3.4.2, android14-6.1 LKM)
    - 파일: images_ksu\init_boot_a.img (LKM 패치), optional_root\KernelSU_Next_*.apk
    - 출처: https://github.com/KernelSU-Next/KernelSU-Next
    - 라이선스: GNU General Public License v3.0 (GPL-3.0)
@@ -53,8 +54,9 @@
 -------------------------------------------------------------------------------
 5. 펌웨어 기반 구성요소
 -------------------------------------------------------------------------------
-- 레노버 순정 하드웨어 파티션(vendor, odm, boot, vendor_boot, dtbo, recovery 등):
-  Lenovo Group Ltd. (TB710FU ZUI 17.5.04.025 기반)
+- 레노버 순정 Android 17 하드웨어 파티션(vendor, odm, boot, vendor_boot, dtbo,
+  recovery, pvmfw, system_dlkm, vendor_dlkm 등):
+  Lenovo Group Ltd. (TB710FU 공식 ZUI 18.5.10.114_ST / ZUXOS 2.5.10.114_ST 기반)
 - 삼성 One UI 9.0 시스템 프레임워크 및 앱:
   Samsung Electronics Co., Ltd. (Galaxy Tab S9 SM-X710 X710XXS6FZL2 기반)
 - Android 기반 시스템:

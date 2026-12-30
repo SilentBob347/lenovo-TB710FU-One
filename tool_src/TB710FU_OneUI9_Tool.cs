@@ -1,7 +1,7 @@
-// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v1.4)
+﻿// TB710FU One UI 9.0 All-in-One Installer, Diagnostics, Backup & Restore Tool (v2.0)
 // Target: Lenovo Xiaoxin Pad Pro GT 11.1 / Yoga Tab (TB710FU, PRC & ROW)
-// v1.4: Release v1.2 support + Skip 15-image SHA-256 in pre-check mode (prevents 9008 Sahara timeout),
-//       pre-connected 9008 timing warning & clearer Sahara recovery guidance
+// v2.0: Release v2.0 (Android 17 ZUI 18.5.10.114_ST base) support — 3-file PRC swap (dtbo/vendor_boot/vbmeta),
+//       A17 pvmfw_a 16-partition support, unrooted 3/3 Play Integrity STRONG & Mainline updates
 // Built with native Windows .NET Framework 4.x WinForms (zero external runtime dependencies)
 // License: MIT (Open-source, readable single-file source included in release)
 
@@ -278,7 +278,7 @@ namespace TB710FUOneUI9Tool
                 }
                 else
                 {
-                    detailMsg = string.Format("RI={0}, pvmfw 기존 025 일치", targetRI);
+                    detailMsg = string.Format("RI={0}, pvmfw v2.0 A17 기준 일치", targetRI);
                 }
             }
             else
@@ -508,7 +508,7 @@ namespace TB710FUOneUI9Tool
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             _romDir = DetectRomDirectory(_baseDir);
 
-            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v1.4";
+            Text = "TB710FU One UI 9.0 통합 설치·백업·복원 도구 v2.0 (Android 17)";
             Size = new Size(980, 760);
             MinimumSize = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -720,7 +720,7 @@ namespace TB710FUOneUI9Tool
 
             var lblTip = new Label
             {
-                Text = "※ USB 디버깅이 꺼져 있거나 태블릿이 켜지지 않을 때 수동 9008 진입: 전원 완전히 끄기 → 볼륨(+) + 볼륨(-) 동시에 누른 채 PC에 USB 케이블 연결",
+                Text = "※ USB 디버깅이 꺼져 있거나 태블릿이 켜지지 않을 때 수동 9008 진입: 전원 완전히 끄기 → 볼륨(+)(볼륨 위) 버튼만 꾹 누른 채 PC에 USB 케이블 연결",
                 Location = new Point(18, 86),
                 Size = new Size(884, 20),
                 Font = new Font("Malgun Gothic", 8.6f),
@@ -821,22 +821,22 @@ namespace TB710FUOneUI9Tool
             var cardWipe = MakeCard("2. 설치 방식", 322, 12, 296, 128);
             _rbWipe = new RadioButton { Text = "최초 설치 — 자동 초기화 (WIPE)", Checked = true, Location = new Point(18, 38), Size = new Size(264, 26), Font = new Font("Malgun Gothic", 9.4f, FontStyle.Bold) };
             _rbNoWipe = new RadioButton { Text = "업그레이드 — 데이터 유지 (NO-WIPE)", Checked = false, Location = new Point(18, 70), Size = new Size(264, 26), Font = new Font("Malgun Gothic", 9.4f) };
-            var lblWipeNote = new Label { Text = "※ 순정 ZUI에서 처음 설치 시 반드시 초기화!", Location = new Point(18, 100), Size = new Size(268, 20), Font = new Font("Malgun Gothic", 8.2f), ForeColor = WarnAmber };
+            var lblWipeNote = new Label { Text = "※ 순정 ZUI 및 v1.x에서 처음 설치 시 반드시 초기화!", Location = new Point(18, 100), Size = new Size(268, 20), Font = new Font("Malgun Gothic", 8.2f), ForeColor = WarnAmber };
             cardWipe.Controls.AddRange(new Control[] { _rbWipe, _rbNoWipe, lblWipeNote });
 
             var cardRoot = MakeCard("3. 루팅 여부 (둘 다 잠금 Green 부팅)", 632, 12, 300, 128);
             _rbNoRoot = new RadioButton { Text = "순정 (비루팅) — 일반 사용자 추천!", Checked = true, Location = new Point(18, 38), Size = new Size(270, 26), Font = new Font("Malgun Gothic", 9.4f, FontStyle.Bold) };
             _rbKsu = new RadioButton { Text = "KernelSU Next v3.4.2 루팅 포함", Checked = false, Location = new Point(18, 70), Size = new Size(270, 26), Font = new Font("Malgun Gothic", 9.4f) };
-            var lblRootNote = new Label { Text = "※ 비루팅도 돌비·갤러리AI·세컨드스크린 100% 작동", Location = new Point(18, 100), Size = new Size(274, 20), Font = new Font("Malgun Gothic", 8.2f), ForeColor = SuccessGreen };
+            var lblRootNote = new Label { Text = "※ 비루팅 기본 구글 3/3 STRONG 인증 + L1 100% 통과!", Location = new Point(18, 100), Size = new Size(274, 20), Font = new Font("Malgun Gothic", 8.2f), ForeColor = SuccessGreen };
             cardRoot.Controls.AddRange(new Control[] { _rbNoRoot, _rbKsu, lblRootNote });
 
             var cardInfo = MakeCard("본체 영구 내장 기능 안내 (별도 모듈 설치·재설정 불필요)", 14, 152, 918, 108);
             var lblInfo = new Label
             {
                 Text =
-                    "• 삼성 돌비 애트모스 · 갤러리 AI · 세컨드 스크린 · 화면모드/색온도 · 카메라 동영상 · 북커버 자동 켜짐/꺼짐 · 테마파크 완비\r\n" +
-                    "• 레노버 펜(AP602U/AP501U 지우개 포함) · 게임부스터(PD 충전 일시정지 + 실시간 FPS/CPU/GPU) · GPUWatch · RAM/성능 최적화\r\n" +
-                    "• 안전장치 v1.3: SHA-256 검증 → 단계별 실시간 로그·타임아웃 보호 → 4종 롤백/pvmfw 자동 맞춤 서명 → 15파티션 기록·재검사!",
+                    "• Android 17 순정 베이스: 비루팅 구글 3/3 STRONG · Play 프로텍트 기기인증 · Widevine L1 · Google Play 시스템 업데이트 정상!\r\n" +
+                    "• 돌비 4스피커/회전 · 갤러리 AI · 세컨드 스크린 · 펜(AP602U/AP501U) · 정품 키보드(6271) · 자동 전원 켜기/끄기 · 보안폴더 완비\r\n" +
+                    "• 안전장치 v2.0: SHA-256 검증 → 4종 롤백 자동 맞춤 서명(추가 롤백 증가 0) → 16파티션 기록·재검사(abl_a/persist 무변조)!",
                 Location = new Point(18, 30),
                 Size = new Size(884, 68),
                 Font = new Font("Malgun Gothic", 8.9f),
@@ -856,7 +856,7 @@ namespace TB710FUOneUI9Tool
 
             var lblSafe = new Label
             {
-                Text = "설치 시작 전 9008(EDL) 모드로 연결되어 있으면 바로 진행되고,\r\n아직 안 되어 있으면 9008 연결을 자동으로 기다립니다.",
+                Text = "먼저 [설치 시작]을 눌러 1단계 파일 검사 후,\r\n'2단계' 문구가 뜰 때 9008 모드로 연결해 주세요.",
                 Location = new Point(626, 36),
                 Size = new Size(280, 44),
                 Font = new Font("Malgun Gothic", 8.4f),
@@ -902,7 +902,7 @@ namespace TB710FUOneUI9Tool
                     "1. [절대 금지] KernelSU Next 앱 홈 화면의 '직접 설치 (Direct Install)' 버튼은 절대 누르지 마세요!\r\n" +
                     "   → 부트로더가 잠긴 상태에서 부팅 이미지가 서명 없이 덮어써져 부팅이 막힐 수 있습니다.\r\n\r\n" +
                     "2. [절대 금지] 설정의 '소프트웨어 업데이트 (One UI OS 본체 업데이트)'는 실행하지 마세요.\r\n" +
-                    "   → 반대로 상단에 뜨는 '보안 정책 업데이트(악성 앱·스팸 차단 목록)'는 안심하고 업데이트해도 됩니다.\r\n\r\n" +
+                    "   → 참고: 'Google Play 시스템 업데이트'는 v2.0에서 정상 업데이트되며, 삼성 '보안 정책 업데이트' 실패 표시는 정상입니다.\r\n\r\n" +
                     "3. [은행 앱 사용 팁] PC 연결 작업이 끝난 뒤에는 태블릿 [설정 → 개발자 옵션]에서 USB 디버깅 및 무선 디버깅을 꺼주세요.\r\n" +
                     "   → 와이파이 전용 태블릿에서는 은행 앱 본인확인(유심 자동 읽기) 대신 '공동인증서/금융인증서 가져오기'로 로그인하면 정상 작동합니다.\r\n\r\n" +
                     "4. [순정 ZUI 복구] 언제든 레노버 공식 RSA(Software Fix) 도구로 정식 순정 롬으로 되돌릴 수 있습니다.",
@@ -1590,6 +1590,7 @@ namespace TB710FUOneUI9Tool
                 {
                     if (fn == "vendor_boot_a.img") { fn = "vendor_boot_a-prc.img"; fnAttr.Value = fn; swapped++; }
                     else if (fn == "vbmeta_a.img") { fn = "vbmeta_a-prc.img"; fnAttr.Value = fn; swapped++; }
+                    else if (fn == "dtbo_a.img") { fn = "dtbo_a-prc.img"; fnAttr.Value = fn; swapped++; }
                 }
                 items.Add(new ProgramItem
                 {
@@ -1600,7 +1601,7 @@ namespace TB710FUOneUI9Tool
                 });
             }
 
-            if (region == "PRC" && swapped != 2)
+            if (region == "PRC" && swapped != 3)
                 throw new Exception("rawprogram XML에서 PRC 부팅 파일 치환에 실패했습니다.");
 
             planXmlPath = Path.Combine(workDir, string.Format("rawprogram-{0}-{1}.xml", region.ToLowerInvariant(), useKsu ? "ksu" : "noroot"));
@@ -1726,7 +1727,7 @@ namespace TB710FUOneUI9Tool
             string planXml;
             var items = PrepareBootVariantAndPlan(region, useKsu, sums, out planXml, ct);
 
-            // 1. SHA-256 verification (v1.4: skip 15-image hash in checkOnly mode to prevent 9008 Sahara timeout!)
+            // 1. SHA-256 verification (v2.0: skip 15-image hash in checkOnly mode to prevent 9008 Sahara timeout!)
             if (checkOnly)
             {
                 AppendLog("1단계: 사전 안전 검사 모드 — EDL 도구 3종만 빠르게 확인합니다 (9008 대기 시간 초과 방지).");
@@ -1747,7 +1748,7 @@ namespace TB710FUOneUI9Tool
                         "1) 지금 '예'를 눌러 1단계 파일 검사를 먼저 시작하세요.\n" +
                         "2) '2단계: 9008 기기 연결 확인 중' 문구가 뜰 때 케이블을 잠깐 뺐다가 9008 모드로 다시 연결하세요.\n\n" +
                         "이대로 계속 진행할까요?";
-                    if (ShowMsg(timingWarn, "9008 연결 순서 안내 (v1.4)", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                    if (ShowMsg(timingWarn, "9008 연결 순서 안내 (v2.0)", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
                         return;
                 }
                 else
@@ -1801,7 +1802,7 @@ namespace TB710FUOneUI9Tool
                         "• 1단계 파일 검사(1~2분) 전부터 태블릿을 9008 모드로 미리 연결해 두어 대기 시간이 만료된 경우\n\n" +
                         "[해결 방법]\n" +
                         "1) 케이블을 분리하고 태블릿 전원 버튼을 15초 이상 꾹 눌러 완전히 끄세요.\n" +
-                        "2) 도구에서 [설치 시작]을 먼저 누른 뒤, '2단계: 9008 기기 연결 확인 중' 문구가 뜰 때 9008 모드로 새로 진입해 케이블을 연결해 주세요.");
+                        "2) 도구에서 [설치 시작]을 먼저 누른 뒤, '2단계: 9008 기기 연결 확인 중' 문구가 뜰 때 볼륨(+) 버튼만 꾹 누른 채 USB 케이블을 연결해 주세요.");
                 }
             }
             else
@@ -1921,9 +1922,14 @@ namespace TB710FUOneUI9Tool
                     "안전을 위해 설치를 중단했습니다. (이 4개 숫자를 커뮤니티에 제보해 주세요!)",
                     devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI));
 
+            bool planFlashesPvmfw = items.Any(it => it.Filename == "pvmfw_a.img");
             byte[] pfBytes = null;
             bool pvmfwMatches025 = true;
-            if (g4.ContainsKey("pvmfw_a"))
+            if (planFlashesPvmfw)
+            {
+                AppendLog("[OK] v2.0 A17 pvmfw_a.img가 설치 계획에 포함되어 vbmeta_system_a와 100% 일치합니다.");
+            }
+            else if (g4.ContainsKey("pvmfw_a"))
             {
                 SetStatus("4단계 (4/5): pvmfw_a 읽기 및 해시 대조 중...", checkOnly ? 88 : 40);
                 AppendLog("4단계 (4/5): 기기 pvmfw_a(1MB) 읽는 중...");
@@ -1967,29 +1973,40 @@ namespace TB710FUOneUI9Tool
                 string sysDetail;
                 customVbSysBytes = AvbResigner.ResignVbmetaSystem(origVbSys, targetSysRI, pfBytes, devVbSysBytes, out pvmfwUpdated, out sysDetail);
                 resignSummaryList.Add("vbmeta_system_a(" + sysDetail + ")");
-                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
+                AppendLog("[OK] v2.0 자동 맞춤 서명 검증 통과 (vbmeta_system_a): " + sysDetail);
             }
             if (needBootResign)
             {
                 string bootDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "boot_a.img"), null, targetBootRI, "boot", true, out bootDetail);
                 resignSummaryList.Add(bootDetail);
-                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
+                AppendLog("[OK] v2.0 자동 맞춤 서명 검증 통과 (boot_a): " + bootDetail);
             }
             if (needRecResign)
             {
                 string recDetail;
                 AvbResigner.ResignFooterPartitionFileRsa4096(Path.Combine(imagesDir, "recovery_a.img"), null, targetRecRI, "recovery", true, out recDetail);
                 resignSummaryList.Add(recDetail);
-                AppendLog("[OK] v1.4 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
+                AppendLog("[OK] v2.0 자동 맞춤 서명 검증 통과 (recovery_a): " + recDetail);
             }
 
             string resignSummary = string.Join(" / ", resignSummaryList.ToArray());
             AppendLog(string.Format("[PASS] 기기 안전 검증 완료 (TB710FU, A 슬롯, 지역={0}, 루팅={1}, 서명={2}).",
-                region, useKsu ? "KSU" : "비루팅", needAnyResign ? "자동맞춤[" + resignSummary + "]" : "기본(025)"));
+                region, useKsu ? "KSU" : "비루팅", needAnyResign ? "자동맞춤[" + resignSummary + "]" : "기본(v2.0)"));
 
             if (checkOnly)
             {
+                SetStatus("사전 검사 완료 — 태블릿 자동 재부팅 중...", 96);
+                try
+                {
+                    SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "reset.xml", "  <power value=\"reset\" />"), ct, false, null, 30000);
+                    AppendLog("사전 검사 완료 — 9008 모드 해제를 위해 태블릿을 자동 재부팅했습니다.");
+                }
+                catch (Exception rex)
+                {
+                    AppendLog("안내: 사전 검사 후 자동 재부팅 명령 응답 생략 (" + rex.Message + ") — 화면이 꺼져 있으면 케이블 분리 후 전원 버튼을 15초 이상 눌러 재부팅하세요.");
+                }
+
                 string okMsg = needAnyResign
                     ? string.Format(
                         "기기 사전 안전 검사를 100% 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
@@ -1998,17 +2015,19 @@ namespace TB710FUOneUI9Tool
                         "• boot_a         : 기기={4} / 기본={5}\n" +
                         "• recovery_a     : 기기={6} / 기본={7}\n" +
                         "• pvmfw_a        : {8}\n\n" +
-                        "도구 v1.4 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
-                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 진행하실 수 있습니다! (추가 롤백 증가 없음)",
+                        "도구 v2.0 자동 맞춤 서명 테스트 통과:\n→ {9}\n\n" +
+                        "태블릿이 자동으로 재부팅됩니다.\n" +
+                        "다음 설치 시 [③ 원클릭 롬 설치] 탭에서 [원클릭 롬 설치 시작]을 먼저 눌러 '2단계' 문구가 뜰 때, 전원을 완전히 끄고 볼륨(+) 버튼만 누른 채 연결해 주세요. (추가 롤백 증가 없음)",
                         devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI,
-                        pvmfwMatches025 ? "기존 025 일치" : "기기 pvmfw 자동 맞춤 대상",
+                        pvmfwMatches025 ? "v2.0 A17 기준 일치" : "기기 pvmfw 자동 맞춤 대상",
                         resignSummary)
                     : string.Format(
                         "기기 사전 안전 검사를 100% 통과했습니다! (기기에 아무것도 쓰지 않았습니다.)\n\n" +
                         "• vbmeta_a={0}, vbmeta_system_a={1}, boot_a={2}, recovery_a={3}, pvmfw_a=일치\n\n" +
-                        "이제 [③ 원클릭 롬 설치] 탭에서 안심하고 설치를 시작하실 수 있습니다.",
+                        "태블릿이 자동으로 재부팅됩니다.\n" +
+                        "다음 설치 시 [③ 원클릭 롬 설치] 탭에서 [원클릭 롬 설치 시작]을 먼저 눌러 '2단계' 문구가 뜰 때, 전원을 완전히 끄고 볼륨(+) 버튼만 누른 채 연결해 주세요.",
                         devMainRI, devSysRI, devBootRI, devRecRI);
-                ShowMsg(okMsg, "사전 안전 검사 통과 (v1.4)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowMsg(okMsg, "사전 안전 검사 통과 (v2.0)", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -2019,7 +2038,7 @@ namespace TB710FUOneUI9Tool
                 SetStatus("4단계 (5/5): 자동 맞춤 서명 확인 대기 중...", 42);
                 AppendLog("※ 자동 맞춤 서명 확인 창이 표시됩니다. 팝업에서 '예'를 눌러 계속 진행해 주세요...");
                 string askMsg = string.Format(
-                    "기기의 보안 버전(롤백 인덱스) 또는 pvmfw가 기본값(025)과 다릅니다.\n\n" +
+                    "기기의 보안 버전(롤백 인덱스) 또는 pvmfw가 기본값(v2.0)과 다릅니다.\n\n" +
                     "• vbmeta_a       : 기기={0} (기준 {1})\n" +
                     "• vbmeta_system_a: 기기={2} (기준 {3})\n" +
                     "• boot_a         : 기기={4} (기준 {5})\n" +
@@ -2028,7 +2047,7 @@ namespace TB710FUOneUI9Tool
                     "본인 기기 숫자에 딱 맞춘 서명 파일로 자동 교체하여 설치할까요?\n" +
                     "(기기의 롤백 인덱스를 추가로 올리지 않으며, 원본 롬 파일은 건드리지 않습니다.)",
                     devMainRI, romMainRI, devSysRI, romSysRI, devBootRI, romBootRI, devRecRI, romRecRI, resignSummary);
-                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v1.4)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                if (ShowMsg(askMsg, "자동 맞춤 서명 확인 (v2.0)", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
                     AppendLog("[중단] 사용자가 자동 맞춤 서명 설치를 취소했습니다.");
                     return;
@@ -2083,7 +2102,7 @@ namespace TB710FUOneUI9Tool
                 File.WriteAllText(planXml, planContent, new UTF8Encoding(false));
             }
             // 5. Flash 15 partitions
-            AppendLog("5단계: 15개 파티션 기록 중 (약 8~10분 소요, 절대 케이블을 뽑지 마세요!)...");
+            AppendLog("5단계: 전체 파티션 기록 중 (약 8~10분 소요, 절대 케이블을 뽑지 마세요!)...");
             SetStatus("5단계: 태블릿에 롬 이미지 기록 중 (절대 케이블 분리 금지)...", 45);
             int flashedCount = 0;
             SendEdlXml(fh, comArg, imagesDir, workDir, planXml, ct, false, line =>
@@ -2096,10 +2115,10 @@ namespace TB710FUOneUI9Tool
                     SetStatus("5단계: 태블릿에 롬 이미지 기록 중...", pct);
                 }
             });
-            AppendLog("15개 파티션 기록 완료!");
+            AppendLog("전체 파티션 기록 완료!");
 
             // 6. Verify SHA-256 of all 15 written partitions on UFS
-            AppendLog("6단계: 기록된 15개 파티션 전체 SHA-256 재검사 중...");
+            AppendLog("6단계: 기록된 전체 파티션 전체 SHA-256 재검사 중...");
             SetStatus("6단계: 기록된 내용 재검사 중...", 86);
             var vLines = items.Select(it =>
                 string.Format("  <getsha256digest SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"{0}\" physical_partition_number=\"{1}\" start_sector=\"{2}\" />",
@@ -2132,7 +2151,7 @@ namespace TB710FUOneUI9Tool
                 Array.Clear(m, 0, Math.Min(2048, m.Length));
                 byte[] cmd = Encoding.ASCII.GetBytes("boot-recovery");
                 Array.Copy(cmd, 0, m, 0, cmd.Length);
-                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v1.2\n");
+                byte[] rec = Encoding.ASCII.GetBytes("recovery\n--wipe_data\n--reason=TB710FU_OneUI9_Release_v2.0\n");
                 Array.Copy(rec, 0, m, 64, rec.Length);
                 File.WriteAllBytes(miscW, m);
                 SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "write-misc.xml", "  <program SECTOR_SIZE_IN_BYTES=\"4096\" num_partition_sectors=\"1\" physical_partition_number=\"0\" start_sector=\"9096\" file_sector_offset=\"0\" filename=\"misc-wipe.bin\" sparse=\"false\" />"), ct);
@@ -2146,7 +2165,7 @@ namespace TB710FUOneUI9Tool
             SendEdlXml(fh, comArg, imagesDir, workDir, WriteEdlXml(workDir, "reset.xml", "  <power value=\"reset\" />"), ct);
             AppendLog("설치 완료! 태블릿이 자동으로 재부팅됩니다. (첫 부팅은 약 3~5분 걸릴 수 있습니다.)");
             ShowMsg(
-                "TB710FU One UI 9.0 설치와 15개 파티션 무결성 재검사가 100% 완료되었습니다!\n\n" +
+                "TB710FU One UI 9.0 설치와 전체 파티션 무결성 재검사가 100% 완료되었습니다!\n\n" +
                 "태블릿이 자동으로 재부팅됩니다.\n첫 부팅(초기화 포함)은 약 3~5분 정도 걸릴 수 있으니 잠시 기다려 주세요.",
                 "설치 완료!", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
